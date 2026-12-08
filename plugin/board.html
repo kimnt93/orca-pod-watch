@@ -1,0 +1,1619 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orca Monitor</title>
+  <link rel="icon" href="data:,">
+<style>
+/* Colours follow Orca's theme inside the plugin and fall back to a dark palette elsewhere. */
+:root {
+  --bg: var(--orca-background, #060a13);
+  --panel: var(--orca-card, #0c1322);
+  --raise: var(--orca-secondary, #121c31);
+  --line: var(--orca-border, #1d2a45);
+  --text: var(--orca-foreground, #e8eefb);
+  --muted: var(--orca-muted-foreground, #8b9ab8);
+  --working: #19c98d;
+  --waiting: #e89a26;
+  --idle: #7686a8;
+  --done: #4a98f5;
+  --bad: #ee4f68;
+  --merged: #a47cf5;
+  --mail: #7f8dff;
+  color-scheme: dark;
+}
+:root.light { color-scheme: light; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 var(--orca-font-sans, system-ui), sans-serif;
+}
+h1, h2, h3 { margin: 0; font-weight: 600; }
+h1 { font-size: 15px; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+button, summary {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 10px;
+}
+button:hover, summary:hover { border-color: var(--idle); }
+:focus-visible { outline: 2px solid var(--done); outline-offset: 2px; }
+a { color: var(--done); }
+
+[data-state] { --c: var(--idle); }
+[data-state="working"], [data-state="in_progress"], [data-state="open"] { --c: var(--working); }
+[data-state="waiting"], [data-state="needs_you"] { --c: var(--waiting); }
+[data-state="succeeded"], [data-state="done"], [data-state="completed"] { --c: var(--done); }
+[data-state="failed"], [data-state="closed"] { --c: var(--bad); }
+[data-state="merged"] { --c: var(--merged); }
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 8px; }
+.sonar {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--working);
+  box-shadow: inset 0 0 0 4px var(--bg), inset 0 0 0 8px var(--working);
+}
+.stats { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.stat {
+  padding: 2px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-bottom: 2px solid var(--c);
+  border-radius: 8px;
+}
+.stat b { display: block; font-size: 18px; color: var(--c); font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 11px; }
+.controls { display: flex; align-items: center; gap: 8px; }
+.link { color: var(--c, var(--muted)); }
+.link::before { content: "● "; }
+.pop { position: relative; }
+.pop summary { list-style: none; }
+.popbody {
+  position: absolute;
+  right: 0;
+  z-index: 30;
+  width: min(380px, 92vw);
+  max-height: 70vh;
+  overflow: auto;
+  margin-top: 6px;
+  padding: 12px;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.popbody ul { padding-left: 16px; }
+.popbody ul, .popbody p { color: var(--muted); }
+.popbody li.bad { color: var(--bad); }
+
+.banner {
+  padding: 4px 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--waiting);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.banner.bad { color: var(--bad); }
+
+main {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  grid-template-areas: "roster stage" "history history";
+  gap: 10px;
+  padding: 10px 14px 16px;
+}
+main:has(#detail:not([hidden])) {
+  grid-template-columns: 290px minmax(0, 1fr) 370px;
+  grid-template-areas: "roster stage detail" "history history detail";
+}
+.panel {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.roster { grid-area: roster; display: flex; flex-direction: column; height: 64vh; min-height: 420px; }
+.stage { grid-area: stage; display: flex; flex-direction: column; height: 64vh; min-height: 420px; }
+.history { grid-area: history; }
+.roster h2 { padding: 10px 12px; }
+.roster ul { margin: 0; padding: 0 8px 8px; list-style: none; overflow: auto; }
+.bot {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 7px 8px;
+  text-align: left;
+}
+.bot.guess { border-style: dashed; }
+.bot[aria-pressed="true"] { border-color: var(--done); border-width: 2px; }
+.portrait { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; }
+.face {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--bg);
+  border: 2px solid var(--c, var(--line));
+  font-weight: 700;
+  font-size: 12px;
+}
+.portrait .face { position: absolute; inset: 2px; }
+.bot[data-state="working"] .portrait::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--working);
+  border-right-color: var(--working);
+  animation: spin 1.2s steps(12) infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.who { flex: 1; min-width: 0; }
+.who strong, .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who small { color: var(--muted); font-size: 10.5px; }
+.who .tokens { font-variant-numeric: tabular-nums; }
+.line2 { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.mark { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 10.5px; }
+.harness {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.h-claude { color: #d97b4f; }
+.h-antigravity { color: var(--done); }
+.h-omp { color: var(--merged); }
+.h-codex { color: var(--working); }
+.chip, .badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--c, var(--muted));
+  border: 1px solid currentColor;
+}
+.badge.guess { color: var(--waiting); border-style: dashed; }
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs, .seg { display: flex; gap: 4px; }
+[aria-selected="true"], .seg [aria-pressed="true"], #motion[aria-pressed="true"] { border-color: var(--done); }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; color: var(--muted); font-size: 11px; }
+.legend i { display: inline-block; margin-right: 5px; vertical-align: middle; }
+.line { width: 18px; border-top: 2px solid var(--muted); }
+.line.dashed { border-top-style: dashed; }
+.line.live { border-top: 3px dotted var(--working); }
+.key { width: 9px; height: 9px; }
+.key.worker { width: 16px; height: 6px; border-radius: 3px; background: var(--done); }
+.key.mail { border-radius: 50%; background: var(--mail); }
+.key.automation { background: var(--merged); }
+.key.item { background: var(--waiting); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+
+.view { flex: 1; overflow: auto; }
+#graph { display: block; width: 100%; min-width: 900px; height: auto; }
+#flow { display: none; padding: 8px; }
+body.narrow #graph { display: none; }
+body.narrow #flow { display: block; }
+.column { fill: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.more { fill: var(--muted); font-size: 11px; font-style: italic; }
+.node { cursor: pointer; transition: transform .5s ease-out, opacity .25s; }
+.node.enter { animation: appear .4s ease-out; }
+@keyframes appear { from { opacity: 0; } }
+.node .box { fill: var(--raise); stroke: var(--line); stroke-width: 1.2; }
+.node[data-state="working"] .box, .node[data-state="waiting"] .box, .node[data-state="needs_you"] .box { stroke: var(--c); }
+.node.guess .box { stroke-dasharray: 5 4; }
+.node.partner { opacity: .65; }
+.node:hover .box, .node.selected .box { stroke: var(--text); }
+.node:focus-visible { outline: none; }
+.node:focus-visible .box { stroke: var(--done); stroke-width: 2.5; }
+.node .title { fill: var(--text); font-size: 11.5px; font-weight: 600; }
+.node .sub { fill: var(--muted); font-size: 10px; }
+.node .initials { fill: var(--text); font-size: 10px; font-weight: 700; text-anchor: middle; }
+.ring { fill: var(--bg); stroke: var(--c); stroke-width: 2.5; }
+.pip { fill: var(--c); }
+.glyph { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.glyph.h-claude { stroke: #d97b4f; }
+.edge { transition: opacity .25s; }
+.wire { fill: none; stroke: var(--idle); stroke-width: 1.3; opacity: .5; }
+.edge.item .wire { opacity: .2; }
+.edge.handoff .wire { stroke: var(--mail); opacity: .55; }
+.edge.pr .wire { stroke: var(--merged); }
+.edge.active .wire { stroke: var(--working); opacity: .6; }
+.edge.inferred .wire { stroke-dasharray: 6 5; }
+.arrowhead { fill: var(--mail); }
+/* Stepped rather than smooth: a few repaints a second instead of sixty. */
+.flow { fill: none; stroke: var(--working); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1 13; animation: flow .9s steps(7) infinite; }
+@keyframes flow { to { stroke-dashoffset: -14; } }
+.focused .node:not(.lit) { opacity: .25; }
+.focused .edge:not(.lit) { opacity: .08; }
+.focused .edge.lit .wire { opacity: 1; stroke-width: 2.2; }
+
+.tree { margin-bottom: 12px; }
+.tree .root, .leaf, .mailto button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.tree .root b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree .face { width: 28px; height: 28px; font-size: 10px; }
+.tree ul { margin: 0; padding: 0 0 0 14px; list-style: none; }
+.tree li { position: relative; padding: 4px 0 0 12px; border-left: 2px solid var(--line); }
+.tree li::before { content: ""; position: absolute; left: 0; top: 20px; width: 10px; border-top: 2px solid var(--line); }
+.tree li:last-child { border-left-color: transparent; }
+.tree li:last-child::after { content: ""; position: absolute; left: -2px; top: 0; height: 21px; border-left: 2px solid var(--line); }
+.tree li.inferred::before { border-top-style: dashed; }
+.tree li.active::before { border-top: 3px dotted var(--working); animation: blink 1.2s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .3; } }
+.leaf { padding: 4px 8px; border-left: 3px solid var(--c); }
+.leaf .what { min-width: 0; }
+.leaf b, .leaf small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaf b { font-weight: 500; }
+.leaf small { color: var(--muted); font-size: 10.5px; }
+.leaf .pip { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--c); }
+.mailto { margin-top: 6px !important; }
+.mailto .face { width: 20px; height: 20px; font-size: 8px; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-size: 11px; }
+.plain { background: none; border: 0; padding: 0; text-align: left; color: var(--done); }
+.empty { padding: 8px 12px; color: var(--muted); }
+
+.timeline { max-height: 320px; overflow: auto; }
+.timeline svg { display: block; }
+.lane, .grid { stroke: var(--line); }
+.grid { stroke-dasharray: 2 4; }
+.tick { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+.lanename { fill: var(--muted); font-size: 11px; }
+.now { stroke: var(--working); stroke-width: 1.5; }
+.event { cursor: pointer; fill: var(--mail); }
+.event:hover { filter: brightness(1.4); }
+.event.worker { fill: var(--c, var(--done)); opacity: .85; }
+.event.automation { fill: var(--merged); }
+.event.item { fill: var(--waiting); }
+.event.item-closed { fill: var(--done); }
+.event.worker_done { fill: var(--working); }
+.event.escalation, .event.question { fill: var(--bad); }
+
+.detail { grid-area: detail; padding: 12px 14px 20px; overflow: auto; max-height: calc(100vh - 40px); }
+.heading { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; }
+.detail h2 { font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--text); overflow-wrap: anywhere; }
+.detail h3 { margin: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.close { float: right; font-size: 18px; line-height: 1; }
+.primary { border-color: var(--done); color: var(--done); font-weight: 600; }
+.kind { margin: 0; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; }
+.usage dd { text-align: right; font-variant-numeric: tabular-nums; }
+.quote {
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rel { margin: 0; padding: 0; list-style: none; }
+.rel li { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.rel li > * { margin-right: 6px; }
+.rel button { background: none; border: 0; padding: 0; text-align: left; }
+.rel button:hover { color: var(--done); }
+.rel small { display: block; color: var(--muted); }
+.note { color: var(--muted); font-size: 11px; }
+body.loading .stage .bar::after { content: "reading from Orca…"; color: var(--muted); }
+
+/* The sidebar: one column, bots as a strip of faces, tables as cards. */
+body.narrow main, body.narrow main:has(#detail:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+}
+body.narrow header { padding: 8px; }
+body.narrow .stats { order: 3; flex-basis: 100%; }
+body.narrow .stat { padding: 1px 6px; }
+body.narrow .stat b { font-size: 14px; }
+body.narrow .stat span { font-size: 10px; }
+body.narrow .controls { margin-left: auto; }
+body.narrow .roster, body.narrow .stage { height: auto; min-height: 0; }
+body.narrow .roster h2, body.narrow .legend, body.narrow .who .tokens, body.narrow .who small, body.narrow .line2 { display: none; }
+body.narrow .roster ul { display: flex; gap: 6px; padding: 8px; overflow-x: auto; }
+body.narrow .bot { flex-direction: column; align-items: center; gap: 2px; width: 74px; margin: 0; padding: 6px 2px; }
+body.narrow .who { width: 100%; text-align: center; }
+body.narrow .who strong { font-size: 10.5px; font-weight: 500; }
+body.narrow .detail { max-height: 60vh; }
+body.narrow .view { max-height: 70vh; }
+body.narrow thead { display: none; }
+body.narrow tr { display: block; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+body.narrow td { display: flex; gap: 8px; padding: 1px 0; border: 0; }
+body.narrow td::before { content: attr(data-label); flex: none; width: 72px; color: var(--muted); }
+
+body.still *, body.still *::before, body.still *::after,
+body.still-hidden *, body.still-hidden *::before, body.still-hidden *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="sonar" aria-hidden="true"></span>
+      <h1>Orca Monitor</h1>
+    </div>
+    <div id="stats" class="stats"></div>
+    <div class="controls">
+      <span id="link" class="link" role="status">connecting</span>
+      <button id="motion" type="button" aria-pressed="false" aria-label="Pause motion" title="Pause motion">❚❚</button>
+      <details class="pop">
+        <summary>Data</summary>
+        <div class="popbody">
+          <h3>Sources</h3>
+          <ul id="sources"></ul>
+          <h3>Token figures</h3>
+          <p>Claude Code transcripts under ~/.claude on this computer, last 24 hours, each reply counted once.
+            "New" is input + output + cache write; cache reads are shown apart. Other harnesses are not counted.
+            Usage in folders no listed worktree names is in the total only.</p>
+          <h3>What Orca cannot tell</h3>
+          <ul class="gaps">
+            <li>Bots have no state of their own; it is derived from session states.</li>
+            <li>A worker has no task text or last ask, and no link to its chat session.</li>
+            <li>A Run mailbox names no bot; mail through it is matched by guess.</li>
+            <li>Chat ask and answer are cut to about 200 characters.</li>
+            <li>PR state is what Orca last recorded.</li>
+            <li>Sleeping agents and other computers can be missing.</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <aside class="panel roster" aria-label="Bots">
+      <h2>Bots</h2>
+      <ul id="roster"></ul>
+    </aside>
+
+    <aside id="detail" class="panel detail" aria-label="Details" hidden></aside>
+
+    <section class="panel stage">
+      <div class="bar">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-tab="graph" aria-selected="true">Flow</button>
+          <button type="button" role="tab" data-tab="sessions" aria-selected="false">Sessions</button>
+          <button type="button" role="tab" data-tab="automations" aria-selected="false">Automations</button>
+        </div>
+        <button type="button" id="showall" hidden>Show all bots</button>
+        <div class="legend">
+          <span><i class="line solid"></i>reported by Orca</span>
+          <span><i class="line dashed"></i>inferred</span>
+          <span><i class="line live"></i>active now</span>
+        </div>
+        <div class="seg" id="scope">
+          <button type="button" data-scope="live" aria-pressed="true">Live</button>
+          <button type="button" data-scope="day" aria-pressed="false">24 h</button>
+        </div>
+      </div>
+      <div class="view" id="view-graph"><svg id="graph" aria-label="Dependency graph"></svg><div id="flow"></div></div>
+      <div class="view" id="view-sessions" hidden></div>
+      <div class="view" id="view-automations" hidden></div>
+    </section>
+
+    <section class="panel history" aria-label="History">
+      <div class="bar">
+        <h2>History</h2>
+        <div class="legend">
+          <span><i class="key worker"></i>worker run</span>
+          <span><i class="key mail"></i>mail</span>
+          <span><i class="key automation"></i>automation</span>
+          <span><i class="key item"></i>item</span>
+        </div>
+        <div class="seg" id="range">
+          <button type="button" data-hours="3" aria-pressed="false">3 h</button>
+          <button type="button" data-hours="24" aria-pressed="true">24 h</button>
+          <button type="button" data-hours="168" aria-pressed="false">7 d</button>
+        </div>
+      </div>
+      <div id="timeline" class="timeline"></div>
+    </section>
+  </main>
+
+<script type="module">
+const $dom = (() => {
+// Every value from outside reaches the page through textContent or setAttribute.
+const SVG = 'http://www.w3.org/2000/svg';
+
+function fill(node, attrs, children) {
+  for (const [name, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name === 'onClick') node.addEventListener('click', value);
+    else if (name === 'text') node.textContent = value;
+    else node.setAttribute(name, value === true ? '' : value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+const h = (tag, attrs = {}, ...children) => fill(document.createElement(tag), attrs, children);
+const s = (tag, attrs = {}, ...children) => fill(
+  document.createElementNS(SVG, tag), attrs, children,
+);
+
+const clip = (value, length) => (
+  value.length > length ? `${value.slice(0, length - 1)}…` : value
+);
+
+const initials = (name) => name.replace(/\(.*?\)/g, '').split(/[\s-]+/).filter(Boolean)
+  .slice(0, 2).map((word) => word[0].toUpperCase()).join('');
+
+function compact(value) {
+  for (const [size, unit] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']]) {
+    if (value >= size) return `${(value / size).toFixed(value >= size * 100 ? 0 : 1)}${unit}`;
+  }
+  return String(value);
+}
+
+// "New" tokens are the ones not served from the prompt cache.
+const fresh = (use) => use.input + use.output + use.cacheWrite;
+
+const usageTitle = (use) => `input ${use.input.toLocaleString()} · output ${use.output.toLocaleString()}`
+  + ` · cache write ${use.cacheWrite.toLocaleString()} · cache read ${use.cacheRead.toLocaleString()}`
+  + ` · ${use.messages.toLocaleString()} replies`;
+
+function ago(at, now = Date.now()) {
+  if (!at) return '';
+  const seconds = Math.round((now - at) / 1000);
+  const future = seconds < 0;
+  const abs = Math.abs(seconds);
+  const [value, unit] = abs < 60 ? [abs, 's']
+    : abs < 3600 ? [Math.round(abs / 60), 'm']
+      : abs < 86400 ? [Math.round(abs / 3600), 'h']
+        : [Math.round(abs / 86400), 'd'];
+  return future ? `in ${value}${unit}` : `${value}${unit} ago`;
+}
+return { h, s, clip, initials, compact, fresh, usageTitle, ago };
+})();
+const $icons = (() => {
+// Our own line drawings, one per harness. Nothing is fetched and no vendor logo is copied.
+const { s } = $dom;
+
+const PATHS = {
+  claude: 'M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2',
+  codex: 'M8 1.5l5.6 3.2v6.6L8 14.5l-5.6-3.2V4.7zM6 5.8L8.7 8 6 10.2',
+  antigravity: 'M8 10V2M4.7 5.3L8 2l3.3 3.3M2.5 13.8c3.4-2.4 7.6-2.4 11 0',
+  omp: 'M2.5 4.5h11M6 4.5V13M10.5 4.5v6.3c0 1.8 1.2 2.4 2.5 1.6',
+  gemini: 'M8 1.5C8.8 5.4 10.6 7.2 14.5 8 10.6 8.8 8.8 10.6 8 14.5 7.2 10.6 5.4 8.8 1.5 8 5.4 7.2 7.2 5.4 8 1.5z',
+  other: 'M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10.5h3',
+};
+
+const harnessPath = (name) => PATHS[name] ?? PATHS.other;
+
+function harnessIcon(name) {
+  return s('svg', { viewBox: '0 0 16 16', class: `harness h-${PATHS[name] ? name : 'other'}`, role: 'img' },
+    s('title', { text: `harness: ${name ?? 'unknown'}` }),
+    s('path', { d: harnessPath(name) }));
+}
+return { harnessPath, harnessIcon };
+})();
+const $select = (() => {
+// Which nodes and lines the flow views show. No DOM here, so it is tested directly.
+const HOUR = 3600 * 1000;
+const LIVE = new Set(['working', 'waiting', 'idle']);
+const RANK = { working: 0, waiting: 1, idle: 2, unknown: 3 };
+
+const rankBots = (bots) => [...bots].sort(
+  (a, b) => RANK[a.state] - RANK[b.state] || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0),
+);
+
+function selectGraph(data, scope, focus = null, now = Date.now()) {
+  const window = scope === 'live' ? HOUR : 24 * HOUR;
+  const mine = (node) => !focus || node.botId === focus;
+  const workers = data.workers.filter((w) => mine(w) && (LIVE.has(w.state) || now - w.at < window));
+  const busyTrees = new Set(workers.map((w) => w.worktreeId));
+  const sessions = data.sessions.filter((x) => mine(x) && !x.own && x.botId
+    && (x.state === 'working' || x.state === 'waiting') && !busyTrees.has(x.worktreeId));
+  const linked = new Set(workers.map((w) => w.itemId).filter(Boolean));
+  const items = data.items.filter((i) => linked.has(i.id) || (mine(i)
+    && ((i.open && (focus || i.status !== 'planned'))
+      || (scope === 'day' && now - i.updatedAt < window))));
+
+  const handoffWindow = scope === 'live' ? 24 * HOUR : 7 * 24 * HOUR;
+  const handoffs = data.edges.filter((e) => e.kind === 'handoff'
+    && (!focus || e.from === focus || e.to === focus)
+    && now - (e.lastAt ?? 0) < handoffWindow);
+  const partners = new Set([focus, ...handoffs.flatMap((e) => [e.from, e.to])]);
+  const bots = rankBots(data.bots).filter((b) => !focus || partners.has(b.id));
+
+  const columns = {
+    bot: bots.map((b) => ({
+      id: b.id, kind: 'bot', title: b.name, state: b.state, inferred: b.inferred, harness: b.harness,
+      lastAt: b.lastActivityAt, other: Boolean(focus) && b.id !== focus,
+      sub: `${b.inferred ? '≈ ' : ''}${b.state}`,
+    })),
+    work: [
+      ...workers.map((w) => ({
+        id: w.id, kind: 'worker', title: w.title, state: w.state, harness: w.harness,
+        sub: `${w.state} · ${w.agent ?? 'worker'}`,
+      })),
+      ...sessions.map((x) => ({
+        id: x.id, kind: 'session', title: x.title, state: x.state, harness: x.agent,
+        sub: `${x.state} · session`,
+      })),
+    ],
+    item: items.map((i) => ({
+      id: i.id, kind: 'item', title: i.title, state: i.status,
+      sub: `${i.number ? `#${i.number} · ` : ''}${i.status.replace('_', ' ')}`,
+    })),
+    pr: [],
+  };
+
+  const present = new Set([...columns.bot, ...columns.work, ...columns.item].map((n) => n.id));
+  const prs = new Map(data.prs.map((p) => [p.id, p]));
+  const tracked = new Set(data.edges.filter((e) => e.kind === 'tracks' && present.has(e.from))
+    .map((e) => e.to));
+  const itemPr = new Set(data.edges.filter((e) => e.kind === 'pr' && present.has(e.from)
+    && e.from.startsWith('item:')).map((e) => e.to));
+  const edges = [
+    ...handoffs.filter((e) => present.has(e.from) && present.has(e.to)),
+    ...data.edges.filter((e) => {
+      if (e.kind === 'handoff') return false;
+      if (!present.has(e.from) || !(present.has(e.to) || prs.has(e.to))) return false;
+      // A partner bot is shown for its mail only.
+      if (focus && e.from.startsWith('bot:') && e.from !== focus) return false;
+      if (e.kind === 'item') return !tracked.has(e.to);
+      // A worker's PR already shown through its item needs no second line.
+      if (e.kind === 'pr' && e.from.startsWith('worker:')) return !itemPr.has(e.to);
+      return true;
+    }),
+  ];
+  columns.pr = [...new Set(edges.map((e) => e.to))].filter((id) => prs.has(id)).map((id) => {
+    const pr = prs.get(id);
+    return {
+      id, kind: 'pr', title: pr.ref.slice(pr.ref.indexOf('/') + 1), full: pr.ref, state: pr.state,
+      sub: `${pr.state}${pr.checks && pr.checks !== 'none' ? ` · checks ${pr.checks}` : ''}`,
+    };
+  });
+  return { columns, edges };
+}
+
+// Chains through workers come first, then what hangs off a bot alone; within each group a node
+// follows the rows of its sources, which keeps lines from crossing.
+function order(columns, edges) {
+  const row = new Map(columns.bot.map((node, i) => [node.id, i]));
+  const chain = new Set(columns.work.map((node) => node.id));
+  for (const key of ['work', 'item', 'pr']) {
+    const weight = (node) => {
+      const incoming = edges.filter((e) => e.to === node.id && row.has(e.from));
+      const through = incoming.filter((e) => chain.has(e.from));
+      if (through.length) chain.add(node.id);
+      const from = (through.length ? through : incoming).map((e) => row.get(e.from));
+      const mean = from.length ? from.reduce((a, b) => a + b, 0) / from.length : 1000;
+      return through.length || key === 'work' ? mean : 10000 + mean;
+    };
+    const weights = new Map(columns[key].map((node) => [node.id, weight(node)]));
+    columns[key].sort((a, b) => weights.get(a.id) - weights.get(b.id));
+    columns[key].forEach((node, i) => row.set(node.id, i));
+  }
+}
+return { rankBots, selectGraph, order };
+})();
+const $graph = (() => {
+const { s, clip, initials } = $dom;
+const { harnessPath } = $icons;
+const { order, selectGraph } = $select;
+
+const COLUMNS = [
+  { key: 'bot', title: 'Bots', x: 150, w: 220, h: 40 },
+  { key: 'work', title: 'Workers and sessions', x: 450, w: 220, h: 36 },
+  { key: 'item', title: 'Items', x: 750, w: 220, h: 36 },
+  { key: 'pr', title: 'Pull requests', x: 1050, w: 190, h: 36 },
+];
+const WIDTH = 1250;
+const GAP = 8;
+const TOP = 34;
+const MAX_ROWS = 40;
+
+function curve(a, b, kind) {
+  if (kind === 'handoff') {
+    const bend = Math.min(140, 30 + Math.abs(a.y - b.y) * 0.35);
+    // Opposite directions leave from different heights so both stay visible.
+    const shift = a.y < b.y ? -6 : 6;
+    return `M${a.x},${a.y + shift} C${a.x - bend},${a.y + shift} ${b.x - bend},${b.y + shift} ${b.x},${b.y + shift}`;
+  }
+  const x1 = a.x + a.w;
+  const mid = (x1 + b.x) / 2;
+  return `M${x1},${a.y} C${mid},${a.y} ${mid},${b.y} ${b.x},${b.y}`;
+}
+
+function createGraph(svg, { onSelect, avatar }) {
+  const nodes = new Map();
+  const lines = new Map();
+  const heads = s('g');
+  const edgeLayer = s('g');
+  const nodeLayer = s('g');
+  svg.append(s('defs', {},
+    s('marker', {
+      id: 'arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto',
+    }, s('path', { d: 'M0,0 L8,4 L0,8 z', class: 'arrowhead' })),
+    s('clipPath', { id: 'face' }, s('circle', { cx: 20, cy: 0, r: 14 }))), heads, edgeLayer, nodeLayer);
+  let current = [];
+  let selected = null;
+  let hovered = null;
+
+  function highlight() {
+    const focus = hovered ?? selected;
+    const lit = new Set(focus && nodes.has(focus) ? [focus] : []);
+    for (const forward of [true, false]) {
+      const queue = [...lit].slice(0, 1);
+      while (queue.length) {
+        const id = queue.shift();
+        for (const e of current) {
+          const [from, to] = forward ? [e.from, e.to] : [e.to, e.from];
+          if (from !== id || lit.has(to)) continue;
+          lit.add(to);
+          if (e.kind !== 'handoff') queue.push(to);
+        }
+      }
+    }
+    // A focused bot's view is already filtered, so only the pointer dims there.
+    svg.classList.toggle('focused', lit.size > 0 && (hovered !== null || !selected?.startsWith('bot:')));
+    nodes.forEach((entry, id) => {
+      entry.group.classList.toggle('lit', lit.has(id));
+      entry.group.classList.toggle('selected', id === selected);
+    });
+    lines.forEach(({ group, edge }) => {
+      group.classList.toggle('lit', lit.has(edge.from) && lit.has(edge.to));
+    });
+  }
+
+  function createNode(node, column) {
+    const isBot = node.kind === 'bot';
+    const left = isBot ? 40 : 18;
+    const title = s('text', { x: left, y: -3, class: 'title' });
+    const sub = s('text', { x: left, y: 11, class: 'sub' });
+    const tip = s('title');
+    const box = s('rect', { class: 'box', width: column.w, height: column.h, y: -column.h / 2, rx: 9 });
+    const group = s('g', { class: 'node enter', tabindex: 0, role: 'button' }, tip, box, title, sub);
+    const entry = { group, title, sub, tip, image: null, mark: null };
+    if (isBot) {
+      entry.mark = s('text', { x: 20, y: 4, class: 'initials' });
+      group.append(s('circle', { class: 'ring', cx: 20, cy: 0, r: 15 }), entry.mark);
+    } else {
+      group.append(s('circle', { class: 'pip', cx: 9, cy: 0, r: 3.5 }));
+    }
+    if (node.harness) {
+      group.append(s('path', {
+        class: `glyph h-${node.harness}`, d: harnessPath(node.harness),
+        transform: `translate(${column.w - 18},${-column.h / 2 + 4}) scale(.75)`,
+      }));
+    }
+    group.addEventListener('click', () => onSelect(node.id));
+    group.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      onSelect(node.id);
+    });
+    for (const [on, off] of [['mouseenter', 'mouseleave'], ['focus', 'blur']]) {
+      group.addEventListener(on, () => { hovered = node.id; highlight(); });
+      group.addEventListener(off, () => { hovered = null; highlight(); });
+    }
+    nodeLayer.append(group);
+    return entry;
+  }
+
+  function drawFace(entry, node) {
+    const url = avatar(node.id);
+    entry.mark.textContent = url ? '' : initials(node.title);
+    if (url && !entry.image) {
+      entry.image = s('image', {
+        x: 6, y: -14, width: 28, height: 28, href: url, 'clip-path': 'url(#face)',
+      });
+      entry.group.append(entry.image);
+    }
+  }
+
+  function drawEdge(edge, d) {
+    let entry = lines.get(edge.id);
+    if (!entry) {
+      const path = s('path', { class: 'wire' });
+      const flow = s('path', { class: 'flow' });
+      const tip = s('title');
+      const group = s('g', {}, tip, path, flow);
+      entry = { group, path, flow, tip, edge };
+      edgeLayer.append(group);
+      lines.set(edge.id, entry);
+    }
+    entry.edge = edge;
+    entry.group.setAttribute('class',
+      `edge ${edge.kind}${edge.inferred ? ' inferred' : ''}${edge.active ? ' active' : ''}`);
+    entry.tip.textContent = `${edge.inferred ? 'Inferred: ' : 'Reported: '}${edge.why}`
+      + `${edge.kind === 'handoff' ? ` (${edge.count} message(s))` : ''}`;
+    if (edge.kind === 'handoff') entry.path.setAttribute('marker-end', 'url(#arrow)');
+    entry.path.setAttribute('d', d);
+    entry.flow.setAttribute('d', edge.active ? d : '');
+  }
+
+  function render(data, scope, focus) {
+    const { columns, edges } = selectGraph(data, scope, focus);
+    order(columns, edges);
+    const place = new Map();
+    const labels = [];
+    let height = 200;
+    for (const column of COLUMNS) {
+      const all = columns[column.key];
+      const shown = column.key === 'bot' ? all : all.slice(0, MAX_ROWS);
+      labels.push(s('text', { x: column.x, y: 16, class: 'column', text: `${column.title} · ${all.length}` }));
+      shown.forEach((node, i) => {
+        const y = TOP + i * (column.h + GAP) + column.h / 2;
+        place.set(node.id, { x: column.x, y, w: column.w, node, column });
+      });
+      const end = TOP + shown.length * (column.h + GAP);
+      if (all.length > shown.length) {
+        labels.push(s('text', { x: column.x, y: end + 12, class: 'more', text: `+${all.length - shown.length} more not drawn` }));
+      }
+      if (!all.length) {
+        labels.push(s('text', { x: column.x, y: TOP + 20, class: 'more', text: 'nothing right now' }));
+      }
+      height = Math.max(height, end + 24);
+    }
+    heads.replaceChildren(...labels);
+    svg.setAttribute('viewBox', `0 0 ${WIDTH} ${height}`);
+
+    for (const [id, { x, y, node, column }] of place) {
+      let entry = nodes.get(id);
+      if (!entry) {
+        entry = createNode(node, column);
+        nodes.set(id, entry);
+      }
+      entry.group.style.transform = `translate(${x}px, ${y}px)`;
+      entry.group.setAttribute('data-state', node.state);
+      entry.group.classList.toggle('guess', Boolean(node.inferred));
+      entry.group.classList.toggle('partner', Boolean(node.other));
+      entry.group.setAttribute('aria-label', `${node.title}, ${node.sub}`);
+      entry.title.textContent = clip(node.title, column.key === 'bot' ? 27 : column.w > 200 ? 30 : 25);
+      entry.sub.textContent = clip(node.sub, column.w > 200 ? 36 : 30);
+      entry.tip.textContent = `${node.full ?? node.title}\n${node.sub}`;
+      if (node.kind === 'bot') drawFace(entry, node);
+    }
+    nodes.forEach((entry, id) => {
+      if (place.has(id)) return;
+      entry.group.remove();
+      nodes.delete(id);
+    });
+
+    const drawn = edges.filter((e) => place.has(e.from) && place.has(e.to));
+    drawn.forEach((e) => drawEdge(e, curve(place.get(e.from), place.get(e.to), e.kind)));
+    const keep = new Set(drawn.map((e) => e.id));
+    lines.forEach((entry, id) => {
+      if (keep.has(id)) return;
+      entry.group.remove();
+      lines.delete(id);
+    });
+    current = drawn;
+    highlight();
+  }
+
+  return {
+    render,
+    select(id) {
+      selected = id;
+      highlight();
+    },
+  };
+}
+return { createGraph };
+})();
+const $flow = (() => {
+// The same flow as an indented tree, for the narrow sidebar.
+const { h } = $dom;
+const { harnessIcon } = $icons;
+const { selectGraph } = $select;
+
+function createFlow(root, { onSelect, face }) {
+  function render(data, scope, focus) {
+    const { columns, edges } = selectGraph(data, scope, focus);
+    const nodes = new Map(Object.values(columns).flat().map((n) => [n.id, n]));
+    const out = (id, kinds) => edges.filter((e) => e.from === id && kinds.includes(e.kind));
+    const seen = new Set();
+
+    function row(node, edge) {
+      return h('button', {
+        type: 'button', class: `leaf ${node.kind}`, 'data-state': node.state,
+        title: edge ? `${edge.inferred ? 'Inferred: ' : 'Reported: '}${edge.why}` : null,
+        onClick: () => onSelect(node.id),
+      },
+      node.harness ? harnessIcon(node.harness) : h('i', { class: 'pip' }),
+      h('span', { class: 'what' }, h('b', { text: node.title }),
+        h('small', { text: `${edge?.inferred ? '≈ ' : ''}${node.sub}` })));
+    }
+
+    function branch(id, edge, depth) {
+      const node = nodes.get(id);
+      if (!node) return null;
+      seen.add(id);
+      const next = depth < 3 ? out(id, ['tracks', 'pr']) : [];
+      return h('li', {
+        class: `${edge?.inferred ? 'inferred' : ''}${edge?.active ? ' active' : ''}`,
+      }, row(node, edge),
+      next.length ? h('ul', {}, ...next.map((e) => branch(e.to, e, depth + 1))) : null);
+    }
+
+    const blocks = [];
+    let quiet = 0;
+    for (const bot of columns.bot) {
+      if (bot.other) continue;
+      const work = out(bot.id, ['owns', 'workspace']);
+      const children = work.map((e) => branch(e.to, e, 1));
+      const items = out(bot.id, ['item']).filter((e) => !seen.has(e.to))
+        .map((e) => branch(e.to, e, 2));
+      const mail = edges.filter((e) => e.kind === 'handoff' && (e.from === bot.id || e.to === bot.id));
+      if (!focus && !children.length && !items.length) {
+        quiet += 1;
+        continue;
+      }
+      blocks.push(h('section', { class: 'tree' },
+        h('button', { type: 'button', class: 'root', 'data-state': bot.state, onClick: () => onSelect(bot.id) },
+          face(bot.id, bot.title), h('b', { text: bot.title }),
+          h('span', { class: 'chip', 'data-state': bot.state, text: bot.sub })),
+        children.length || items.length ? h('ul', {}, ...children, ...items)
+          : h('p', { class: 'empty', text: 'Nothing running or open.' }),
+        focus && mail.length ? h('ul', { class: 'mailto' }, ...mail.map((e) => {
+          const away = e.from === bot.id;
+          const other = nodes.get(away ? e.to : e.from);
+          return h('li', { class: e.inferred ? 'inferred' : '' },
+            h('button', { type: 'button', onClick: () => onSelect(other.id), title: e.why },
+              face(other.id, other.title),
+              h('span', { text: `${e.inferred ? '≈ ' : ''}${away ? '→ to' : '← from'} ${other.title} · ${e.count}` })));
+        })) : null));
+    }
+    if (quiet) blocks.push(h('p', { class: 'empty', text: `${quiet} bot(s) with nothing live.` }));
+    const scroll = root.parentElement.scrollTop;
+    root.replaceChildren(...blocks);
+    root.parentElement.scrollTop = scroll;
+  }
+
+  return { render };
+}
+return { createFlow };
+})();
+const $timeline = (() => {
+const { s, h, clip } = $dom;
+
+const ROW = 9;
+const MAX_STACK = 4;
+const SHAPE = {
+  worker: 'worker', automation: 'automation', 'item-opened': 'item', 'item-closed': 'item',
+};
+
+function ticks(from, to, hours) {
+  const step = hours <= 3 ? 30 * 60e3 : hours <= 24 ? 3 * 3600e3 : 24 * 3600e3;
+  const offset = new Date(to).getTimezoneOffset() * 60e3;
+  const out = [];
+  for (let at = Math.ceil((from - offset) / step) * step + offset; at < to; at += step) out.push(at);
+  return out;
+}
+
+const clock = (at, hours) => (hours > 24
+  ? new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  : new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
+
+function createTimeline(root, { onSelect }) {
+  function render(data, hours, focus = null) {
+    const now = Date.now();
+    const from = now - hours * 3600e3;
+    const width = Math.max(root.clientWidth, 300);
+    const LABEL = width < 640 ? 92 : 170;
+    const x = (at) => LABEL + ((at - from) / (now - from)) * (width - LABEL - 14);
+    const names = new Map(data.bots.map((b) => [b.id, b.name]));
+    const lanes = new Map();
+    for (const event of data.events) {
+      if (focus && event.botId !== focus) continue;
+      if ((event.end ?? (event.kind === 'worker' && event.status === 'working' ? now : event.at)) < from) continue;
+      const key = names.has(event.botId) ? event.botId : 'other';
+      if (!lanes.has(key)) lanes.set(key, []);
+      lanes.get(key).push(event);
+    }
+    if (!lanes.size) {
+      root.replaceChildren(h('p', { class: 'empty', text: 'No history in this window.' }));
+      return;
+    }
+
+    const marks = [];
+    let y = 22;
+    const sorted = [...lanes].sort((a, b) => b[1].length - a[1].length);
+    for (const [lane, events] of sorted) {
+      events.sort((a, b) => a.at - b.at);
+      // Overlapping worker runs stack into sub-rows.
+      const ends = [];
+      const row = new Map();
+      for (const event of events.filter((e) => e.kind === 'worker')) {
+        let slot = ends.findIndex((end) => end <= event.at);
+        if (slot < 0) slot = Math.min(ends.length, MAX_STACK - 1);
+        ends[slot] = event.end ?? (event.status === 'working' ? now : event.at);
+        row.set(event.id, slot);
+      }
+      const height = Math.max(1, ends.length) * ROW + 12;
+      marks.push(
+        s('line', { x1: 0, x2: width, y1: y + height, y2: y + height, class: 'lane' }),
+        s('text', {
+          x: 8, y: y + height / 2 + 4, class: 'lanename',
+          text: clip(names.get(lane) ?? 'unattributed', LABEL < 120 ? 13 : 24),
+        }),
+      );
+      for (const event of events) {
+        marks.push(mark(event, x, y, height, row.get(event.id) ?? 0, from, now));
+      }
+      y += height;
+    }
+
+    // A narrow axis labels every other tick so the times do not run together.
+    const grid = ticks(from, now, hours).flatMap((at, i) => [
+      s('line', { x1: x(at), x2: x(at), y1: 16, y2: y, class: 'grid' }),
+      width < 640 && i % 2 ? null : s('text', { x: x(at), y: 11, class: 'tick', text: clock(at, hours) }),
+    ]).filter(Boolean);
+    const scroll = root.scrollTop;
+    root.replaceChildren(s('svg', { width, height: y + 6 },
+      ...grid, ...marks,
+      s('line', { x1: x(now), x2: x(now), y1: 14, y2: y, class: 'now' })));
+    root.scrollTop = scroll;
+  }
+
+  function mark(event, x, top, height, slot, from, now) {
+    const shape = SHAPE[event.kind] ?? 'mail';
+    const cx = x(Math.max(event.at, from));
+    const cy = top + height / 2;
+    let node;
+    if (shape === 'worker') {
+      const end = event.end ?? (event.status === 'working' ? now : event.at);
+      node = s('rect', {
+        x: cx, y: top + 6 + slot * ROW, height: ROW - 2, rx: 3,
+        width: Math.max(3, x(end) - cx),
+      });
+    } else if (shape === 'automation') {
+      node = s('rect', { x: cx - 3.5, y: cy - 3.5, width: 7, height: 7 });
+    } else if (shape === 'item') {
+      node = s('path', { d: `M${cx},${cy - 5} L${cx + 5},${cy + 4} L${cx - 5},${cy + 4} z` });
+    } else {
+      node = s('circle', { cx, cy, r: 4 });
+    }
+    node.setAttribute('class', `event ${shape} ${event.kind}`);
+    node.setAttribute('data-state', event.status ?? '');
+    node.setAttribute('tabindex', '0');
+    node.setAttribute('role', 'button');
+    const label = `${new Date(event.at).toLocaleString()} · ${event.kind}`
+      + `${event.status ? ` · ${event.status}` : ''}\n${event.title}`;
+    node.append(s('title', { text: label }));
+    node.addEventListener('click', () => onSelect(event.nodeId));
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') onSelect(event.nodeId);
+    });
+    return node;
+  }
+
+  return { render };
+}
+return { createTimeline };
+})();
+const $detail = (() => {
+const { h, compact, fresh } = $dom;
+const { harnessIcon } = $icons;
+
+const CHATS = new Set(['bot', 'session', 'worker']);
+const OPEN_LABEL = { chat: 'Open chat in Orca', workspace: 'Open workspace in Orca' };
+const OPEN_HINT = {
+  chat: 'Shows this bot chat in its tab.',
+  workspace: 'The same as clicking it in Orca’s sidebar; Orca may wake a sleeping agent there.',
+};
+
+// Kinds that have a chat say so when Orca reports no text, so a gap is not mistaken for silence.
+function textBlock(title, value, expected) {
+  if (value) return [h('h3', { text: title }), h('div', { class: 'quote', text: value })];
+  return expected ? [h('h3', { text: title }), h('p', { class: 'note', text: 'Not reported by Orca.' })] : [];
+}
+
+function usageFor(id, data) {
+  if (!data.usage?.scanned) return null;
+  if (id.startsWith('bot:')) {
+    return {
+      use: data.usage.bots[id],
+      covers: 'Claude Code in this bot’s home and the worktrees listed under it',
+    };
+  }
+  const node = [...data.workers, ...data.sessions].find((n) => n.id === id);
+  if (!node?.worktreeId) return null;
+  return {
+    use: data.usage.worktrees[node.worktreeId],
+    covers: 'every Claude Code session in this worktree, not only this one',
+  };
+}
+
+function usageBlock(id, data) {
+  const found = usageFor(id, data);
+  if (!found) return [];
+  const { use, covers } = found;
+  return [
+    h('h3', { text: 'Tokens, last 24 h' }),
+    use ? h('dl', { class: 'usage' }, ...[
+      ['New (input + output + cache write)', fresh(use)],
+      ['Input', use.input], ['Output', use.output],
+      ['Cache write', use.cacheWrite], ['Cache read', use.cacheRead], ['Replies', use.messages],
+    ].flatMap(([name, value]) => [
+      h('dt', { text: name }), h('dd', { text: compact(value), title: value.toLocaleString() }),
+    ])) : h('p', { class: 'note', text: 'No Claude Code usage recorded.' }),
+    h('p', { class: 'note', text: `Counts ${covers}. Other harnesses are not counted.` }),
+  ];
+}
+
+function connections(id, data, names, onSelect) {
+  const rows = data.edges.filter((e) => e.from === id || e.to === id).slice(0, 40);
+  if (!rows.length) return [];
+  return [
+    h('h3', { text: 'Connections' }),
+    h('ul', { class: 'rel' }, ...rows.map((e) => {
+      const other = e.from === id ? e.to : e.from;
+      return h('li', {},
+        h('button', {
+          type: 'button', onClick: () => onSelect(other),
+          text: `${e.from === id ? '→' : '←'} ${names.get(other) ?? other}`,
+        }),
+        h('span', {
+          class: e.inferred ? 'badge guess' : 'badge', title: e.why,
+          text: e.inferred ? '≈ inferred' : e.kind,
+        }),
+        e.inferred ? h('small', { text: e.why }) : null);
+    })),
+  ];
+}
+
+function createDetail(root, { transport, onSelect, onClose, face }) {
+  let openId = null;
+  let last = '';
+  let answer = '';
+
+  function close() {
+    if (!openId) return;
+    openId = null;
+    last = '';
+    root.hidden = true;
+    root.replaceChildren();
+    onClose();
+  }
+
+  async function show(id, status) {
+    status.textContent = 'Asking Orca…';
+    try {
+      const result = await transport.open(id);
+      answer = !result.ok ? result.reason
+        : result.noWindow ? 'Orca activated it, but reports no window on this computer to show it.'
+          : result.focused ? 'Orca reports the chat is focused.' : 'Orca accepted the request.';
+    } catch (error) {
+      answer = `Orca could not open it (${error.code ?? 'error'}).`;
+    }
+    status.textContent = answer;
+  }
+
+  function link(pr) {
+    if (!pr.url) return h('span', { text: pr.ref });
+    if (!transport.openUrl) {
+      return h('a', { href: pr.url, target: '_blank', rel: 'noopener noreferrer', text: pr.ref });
+    }
+    return h('button', {
+      type: 'button', title: pr.url, text: `${pr.ref} ↗`, onClick: () => transport.openUrl(pr.url),
+    });
+  }
+
+  async function load(id, data) {
+    let detail = null;
+    try {
+      detail = await transport.detail(id);
+    } catch {
+      detail = null;
+    }
+    if (openId !== id) return;
+    const usage = usageFor(id, data);
+    const signature = JSON.stringify([id, detail, usage]);
+    if (signature === last) return;
+    last = signature;
+    const scroll = root.scrollTop;
+    const shut = h('button', { type: 'button', class: 'close', 'aria-label': 'Close details', text: '×', onClick: close });
+    if (!detail) {
+      root.replaceChildren(shut, h('p', { class: 'empty', text: 'No record for this node any more.' }));
+      return;
+    }
+    const names = new Map([
+      ...data.bots.map((b) => [b.id, b.name]),
+      ...[...data.workers, ...data.items, ...data.sessions].map((n) => [n.id, n.title]),
+      ...data.prs.map((p) => [p.id, p.ref]),
+    ]);
+    const harness = [...data.bots, ...data.workers].find((n) => n.id === id)?.harness
+      ?? data.sessions.find((n) => n.id === id)?.agent;
+    const status = h('p', { class: 'note', role: 'status', text: answer });
+    root.replaceChildren(
+      shut,
+      h('p', { class: 'kind', text: detail.kind }),
+      h('div', { class: 'heading' },
+        id.startsWith('bot:') ? face(id, detail.title) : null,
+        h('h2', { text: detail.title })),
+      h('p', {},
+        h('span', { class: 'chip', 'data-state': detail.status, text: detail.status }),
+        detail.inferred ? h('span', { class: 'badge guess', text: '≈ inferred' }) : null,
+        harness ? h('span', { class: 'badge' }, harnessIcon(harness), ` ${harness}`) : null),
+      detail.open && transport.open ? h('p', {}, h('button', {
+        type: 'button', class: 'primary', title: OPEN_HINT[detail.open],
+        text: `${OPEN_LABEL[detail.open]} ↗`, onClick: () => show(id, status),
+      })) : null,
+      status,
+      detail.open && transport.open
+        ? h('p', { class: 'note', text: OPEN_HINT[detail.open] }) : null,
+      h('dl', {}, ...detail.fields.flatMap(([name, value]) => [
+        h('dt', { text: name }), h('dd', { text: value }),
+      ])),
+      ...usageBlock(id, data),
+      ...textBlock(detail.askLabel ?? 'Last ask', detail.lastAsk, CHATS.has(detail.kind)),
+      ...textBlock(detail.answerLabel ?? 'Last answer', detail.lastAnswer, CHATS.has(detail.kind)),
+      ...(detail.prs.length ? [
+        h('h3', { text: 'Pull requests' }),
+        h('ul', { class: 'rel' }, ...detail.prs.map((pr) => h('li', {},
+          link(pr),
+          h('span', { class: 'chip', 'data-state': pr.state, text: pr.state }),
+          pr.title ? h('small', { text: pr.title }) : null))),
+      ] : []),
+      ...(detail.related?.length ? [
+        h('h3', { text: 'Sessions, workers and open items' }),
+        h('ul', { class: 'rel' }, ...detail.related.slice(0, 60).map((r) => h('li', {},
+          h('button', { type: 'button', text: r.label, onClick: () => onSelect(r.id) }),
+          h('span', { class: 'chip', 'data-state': r.state, text: r.state })))),
+      ] : []),
+      ...(detail.worktrees?.length ? [
+        h('h3', { text: `Worktrees (${detail.worktrees.length})` }),
+        h('ul', { class: 'rel' }, ...detail.worktrees.slice(0, 60).map((w) => h('li', { text: w }))),
+      ] : []),
+      ...connections(id, data, names, onSelect),
+      ...detail.notes.map((note) => h('p', { class: 'note', text: note })),
+    );
+    root.scrollTop = scroll;
+  }
+
+  return {
+    open(id, data) {
+      if (id !== openId) answer = '';
+      openId = id;
+      root.hidden = false;
+      load(id, data);
+    },
+    refresh(data) {
+      if (openId) load(openId, data);
+    },
+    close,
+  };
+}
+return { usageFor, createDetail };
+})();
+const $app = (() => {
+// The dashboard. `transport` is the only thing that differs between the web page and the plugin.
+const { h, ago, compact, fresh, initials, usageTitle } = $dom;
+const { harnessIcon } = $icons;
+const { rankBots } = $select;
+const { createGraph } = $graph;
+const { createFlow } = $flow;
+const { createTimeline } = $timeline;
+const { createDetail } = $detail;
+
+const NARROW = 820;
+
+function createApp(transport) {
+  const $ = (id) => document.getElementById(id);
+  const view = { tab: 'graph', scope: 'live', hours: 24, focus: null };
+  let data = null;
+  let stop = null;
+  let heard = 0;
+  let onScreen = true;
+  let avatars = {};
+  let askedAvatars = null;
+
+  const avatar = (id) => avatars[id] ?? null;
+  const face = (id, name) => (avatar(id)
+    ? h('img', { class: 'face', src: avatar(id), alt: '' })
+    : h('span', { class: 'face', text: initials(name) }));
+
+  const detail = createDetail($('detail'), {
+    transport,
+    face,
+    onSelect: (id) => select(id),
+    onClose: () => {
+      view.focus = null;
+      graph.select(null);
+      render();
+    },
+  });
+  const graph = createGraph($('graph'), { onSelect: (id) => select(id), avatar });
+  const flow = createFlow($('flow'), { onSelect: (id) => select(id), face });
+  const timeline = createTimeline($('timeline'), { onSelect: (id) => select(id) });
+
+  // A bot filters every view to itself; choosing it again shows everything.
+  function select(id) {
+    if (id.startsWith('bot:')) {
+      if (view.focus === id) {
+        detail.close();
+        return;
+      }
+      view.focus = id;
+    }
+    graph.select(id);
+    detail.open(id, data);
+    render();
+  }
+
+  const roster = new Map();
+
+  function renderRoster() {
+    const list = $('roster');
+    rankBots(data.bots).forEach((bot, index) => {
+      let card = roster.get(bot.id);
+      if (!card) {
+        const parts = {
+          portrait: h('span', { class: 'portrait' }),
+          name: h('strong'),
+          harness: h('span', { class: 'mark' }),
+          state: h('span', { class: 'chip' }),
+          meta: h('small'),
+          tokens: h('small', { class: 'tokens' }),
+        };
+        const button = h('button', { type: 'button', class: 'bot', onClick: () => select(bot.id) },
+          parts.portrait,
+          h('span', { class: 'who' }, parts.name, parts.meta, parts.tokens,
+            h('span', { class: 'line2' }, parts.state, parts.harness)));
+        card = { item: h('li', {}, button), button, shown: null, mark: null, ...parts };
+        roster.set(bot.id, card);
+      }
+      const { counts } = bot;
+      card.button.setAttribute('data-state', bot.state);
+      card.button.setAttribute('aria-pressed', String(view.focus === bot.id));
+      card.button.classList.toggle('guess', bot.inferred);
+      card.button.title = `${bot.name}\n${bot.basis}${bot.inferred ? ' (inferred)' : ''}`;
+      const picture = avatar(bot.id) ?? bot.name;
+      if (card.shown !== picture) {
+        card.shown = picture;
+        card.portrait.replaceChildren(face(bot.id, bot.name));
+      }
+      if (card.mark !== bot.harness) {
+        card.mark = bot.harness;
+        card.harness.replaceChildren(harnessIcon(bot.harness), bot.harness ?? '');
+      }
+      card.name.textContent = bot.name;
+      card.state.setAttribute('data-state', bot.state);
+      card.state.textContent = `${bot.inferred ? '≈ ' : ''}${bot.paused ? 'paused' : bot.state}`;
+      card.meta.textContent = `sessions ${counts.sessions} · workers ${counts.workers} · items ${counts.openItems}`;
+      card.meta.title = `${counts.workingSessions} sessions working · ${counts.worktrees} worktrees`;
+      const use = data.usage.bots[bot.id];
+      card.tokens.textContent = !data.usage.scanned ? 'counting tokens…'
+        : use ? `${compact(fresh(use))} new · ${compact(use.cacheRead)} cached (24 h)` : 'no Claude usage in 24 h';
+      card.tokens.title = use ? usageTitle(use) : '';
+      // Moving a node that is already in place would drop focus and restart its animation.
+      if (list.children[index] !== card.item) list.insertBefore(card.item, list.children[index] ?? null);
+    });
+    roster.forEach((card, id) => {
+      if (data.bots.some((b) => b.id === id)) return;
+      card.item.remove();
+      roster.delete(id);
+    });
+  }
+
+  const tiles = new Map();
+
+  function renderStats() {
+    const count = (list, test) => list.filter(test).length;
+    const { usage } = data;
+    const values = [
+      ['working', 'bots working', count(data.bots, (b) => b.state === 'working')],
+      ['waiting', 'bots waiting', count(data.bots, (b) => b.state === 'waiting')],
+      ['idle', 'bots idle', count(data.bots, (b) => b.state === 'idle')],
+      ['working', 'sessions working', count(data.sessions, (x) => x.state === 'working')],
+      ['working', 'workers running', count(data.workers, (w) => w.state === 'working')],
+      ['open', 'PRs known open', count(data.prs, (p) => p.state === 'open')],
+      ['done', 'new Claude tokens, 24 h', usage.scanned ? compact(fresh(usage.all)) : '…',
+        usage.scanned ? `All Claude Code transcripts on this computer.\n${usageTitle(usage.all)}` : 'counting'],
+    ];
+    for (const [state, name, value, title] of values) {
+      let tile = tiles.get(name);
+      if (!tile) {
+        const number = h('b');
+        tile = { number, node: h('div', { class: 'stat', 'data-state': state }, number, h('span', { text: name })) };
+        tiles.set(name, tile);
+        $('stats').append(tile.node);
+      }
+      tile.node.title = title ?? '';
+      if (tile.number.textContent !== String(value)) tile.number.textContent = value;
+    }
+  }
+
+  const table = (headers, rows) => h('table', {},
+    h('thead', {}, h('tr', {}, ...headers.map((text) => h('th', { text })))),
+    h('tbody', {}, ...rows));
+  const open = (id, text) => h('button', { type: 'button', class: 'plain', text, onClick: () => select(id) });
+  const chip = (state, text = state) => h('span', { class: 'chip', 'data-state': state, text });
+  const cell = (label, ...children) => h('td', { 'data-label': label }, ...children);
+
+  function renderSessions() {
+    const trees = new Map(data.worktrees.map((t) => [t.id, t]));
+    const bots = new Map(data.bots.map((b) => [b.id, b.name]));
+    const prs = new Map(data.prs.map((p) => [p.id, p]));
+    const rows = data.sessions.filter((x) => !view.focus || x.botId === view.focus)
+      .sort((a, b) => (bots.get(a.botId) ?? '~').localeCompare(bots.get(b.botId) ?? '~')
+        || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .map((x) => {
+        const tree = trees.get(x.worktreeId);
+        const pr = prs.get(tree?.prId);
+        return h('tr', {},
+          cell('Session', harnessIcon(x.agent), ' ', open(x.id, x.title)),
+          cell('Bot', bots.get(x.botId) ?? 'no bot'),
+          cell('State', chip(x.state)),
+          cell('Worktree', tree ? `${tree.repo ?? ''} · ${tree.name}` : ''),
+          cell('PR', pr ? open(pr.id, `${pr.ref} (${pr.state})`) : null),
+          cell('Updated', ago(x.updatedAt)));
+      });
+    $('view-sessions').replaceChildren(rows.length
+      ? table(['Session', 'Bot', 'State', 'Worktree', 'PR', 'Updated'], rows)
+      : h('p', { class: 'empty', text: 'No agent sessions listed.' }));
+  }
+
+  function renderAutomations() {
+    const bots = new Map(data.bots.map((b) => [b.id, b.name]));
+    const rows = data.automations.filter((a) => !view.focus || a.botId === view.focus)
+      .sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
+      .map((a) => h('tr', {},
+        cell('Automation', open(a.id, a.name)),
+        cell('Bot', bots.get(a.botId) ?? ''),
+        cell('Schedule', chip(a.enabled ? 'working' : 'idle', a.enabled ? 'enabled' : 'off')),
+        cell('Next run', ago(a.nextRunAt)),
+        cell('Last run', ago(a.lastRunAt)),
+        cell('Last status', a.lastStatus ?? '')));
+    $('view-automations').replaceChildren(rows.length
+      ? table(['Automation', 'Bot', 'Schedule', 'Next run', 'Last run', 'Last status'], rows)
+      : h('p', { class: 'empty', text: 'No automations.' }));
+  }
+
+  function renderSources() {
+    const failed = data.sources.filter((x) => x.error);
+    const notes = [
+      ...failed.slice(0, 3).map((x) => `${x.key}: ${x.error.code}${x.at ? ' (showing older data)' : ''}`),
+      ...(failed.length > 3 ? [`${failed.length - 3} more sources failing`] : []),
+      ...data.warnings,
+    ];
+    $('banner').hidden = !notes.length;
+    $('banner').textContent = notes.join('  ·  ');
+    $('banner').title = notes.join('\n');
+    $('banner').classList.toggle('bad', failed.length > 0);
+    $('sources').replaceChildren(...data.sources.map((x) => h('li', {
+      class: x.error ? 'bad' : '',
+      text: `${x.key} — ${x.error ? x.error.code : 'ok'}${x.at ? `, read ${ago(x.at)}` : ''}`,
+    })));
+  }
+
+  const narrow = () => document.body.classList.contains('narrow');
+
+  function renderView() {
+    if (view.tab === 'graph' && narrow()) flow.render(data, view.scope, view.focus);
+    else if (view.tab === 'graph') graph.render(data, view.scope, view.focus);
+    else if (view.tab === 'sessions') renderSessions();
+    else renderAutomations();
+  }
+
+  function renderHistory() {
+    timeline.render(data, view.hours, view.focus);
+  }
+
+  function render() {
+    if (!data) return;
+    document.body.classList.toggle('loading', data.loading);
+    $('showall').hidden = !view.focus;
+    renderStats();
+    renderRoster();
+    renderSources();
+    renderView();
+    renderHistory();
+  }
+
+  function status(state, text) {
+    $('link').setAttribute('data-state', state);
+    $('link').textContent = text;
+  }
+
+  async function loadAvatars() {
+    const missing = data.bots.map((b) => b.id).join();
+    if (askedAvatars === missing) return;
+    askedAvatars = missing;
+    try {
+      avatars = await transport.avatars();
+      render();
+    } catch {
+      askedAvatars = null;
+    }
+  }
+
+  // Off screen means disconnected, which is what stops the CLI calls.
+  function sync() {
+    const wanted = !document.hidden && onScreen;
+    if (wanted === Boolean(stop)) return;
+    document.body.classList.toggle('still-hidden', !wanted);
+    if (!wanted) {
+      stop();
+      stop = null;
+      status('idle', 'paused');
+      return;
+    }
+    stop = transport.watch({
+      snapshot(next) {
+        data = next;
+        render();
+        detail.refresh(data);
+        if (!data.loading) loadAvatars();
+      },
+      alive() {
+        heard = Date.now();
+        status('working', 'live');
+      },
+      lost() {
+        status('failed', 'reconnecting');
+      },
+    });
+  }
+
+  function press(group, key, value) {
+    for (const button of document.querySelectorAll(`#${group} button`)) {
+      button.setAttribute('aria-pressed', String(button.dataset[key] === value));
+    }
+  }
+
+  for (const button of document.querySelectorAll('[data-tab]')) {
+    button.addEventListener('click', () => {
+      view.tab = button.dataset.tab;
+      for (const other of document.querySelectorAll('[data-tab]')) {
+        other.setAttribute('aria-selected', String(other === button));
+        $(`view-${other.dataset.tab}`).hidden = other !== button;
+      }
+      if (data) renderView();
+    });
+  }
+  for (const button of document.querySelectorAll('#scope button')) {
+    button.addEventListener('click', () => {
+      view.scope = button.dataset.scope;
+      press('scope', 'scope', view.scope);
+      if (data) renderView();
+    });
+  }
+  for (const button of document.querySelectorAll('#range button')) {
+    button.addEventListener('click', () => {
+      view.hours = Number(button.dataset.hours);
+      press('range', 'hours', button.dataset.hours);
+      if (data) renderHistory();
+    });
+  }
+  $('showall').addEventListener('click', () => detail.close());
+  $('motion').addEventListener('click', () => {
+    const still = document.body.classList.toggle('still');
+    $('motion').setAttribute('aria-pressed', String(still));
+    $('motion').title = still ? 'Resume motion' : 'Pause motion';
+    $('motion').textContent = still ? '▶' : '❚❚';
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') detail.close();
+  });
+
+  new ResizeObserver(([entry]) => {
+    const isNarrow = entry.contentRect.width < NARROW;
+    const changed = isNarrow !== narrow();
+    document.body.classList.toggle('narrow', isNarrow);
+    if (changed) render();
+    else if (data) renderHistory();
+  }).observe(document.body);
+  // Some hosts hide a frame without telling the document, so its visibility on screen is watched too.
+  new IntersectionObserver(([entry]) => {
+    onScreen = entry.isIntersecting;
+    sync();
+  }).observe(document.querySelector('header'));
+  document.addEventListener('visibilitychange', sync);
+  setInterval(() => {
+    if (!data || !stop) return;
+    if (heard) $('link').title = `last update ${ago(heard)}`;
+    renderHistory();
+  }, 60_000);
+
+  sync();
+}
+return { createApp };
+})();
+const $frame = (() => {
+// The Orca plugin frame: it asks the plugin's worker, which is the only way out of the frame.
+const { createApp } = $app;
+
+const { orca } = window;
+const ask = async (name, input) => (await orca.plugin.request(name, input, { timeoutMs: 30_000 }));
+
+// A custom editor frame must take its document; its content is not used.
+orca.document?.onDidChange(() => {});
+
+createApp({
+  watch({ snapshot, alive, lost }) {
+    let revision = null;
+    let timer = null;
+    let stopped = false;
+    let loading = true;
+    async function poll() {
+      try {
+        const answer = await ask('snapshot', { revision });
+        if (stopped) return;
+        alive();
+        if (answer.snapshot) {
+          revision = answer.revision;
+          loading = answer.snapshot.loading || !answer.snapshot.usage.scanned;
+          snapshot(answer.snapshot);
+        }
+      } catch {
+        if (!stopped) lost();
+      }
+      if (!stopped) timer = setTimeout(poll, loading ? 1_500 : 5_000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  },
+  detail: (id) => ask('detail', { id }),
+  avatars: () => ask('avatars', {}),
+  open: (id) => ask('open', { id }),
+  openUrl: orca.shell ? (url) => orca.shell.openExternal(url) : null,
+});
+return {  };
+})();
+</script>
+</body>
+</html>

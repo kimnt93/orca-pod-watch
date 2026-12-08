@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-monitor",
+  "name": "Agent Monitor",
+  "version": "0.1.0",
+  "description": "Live view of the bots, sessions, workers, dependencies, history and Claude token use on this computer. Reads through the orca CLI and local files, makes no network requests, and changes nothing except showing a chat or workspace you click.",
+  "author": { "name": "kimnt93" },
+  "repository": "https://github.com/kimnt93/orca-monitor",
+  "engines": { "orca": ">=1.4.248" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "worker.js",
+  "contributes": {
+    "panels": [
+      {
+        "id": "monitor",
+        "title": "Agent Monitor",
+        "icon": "activity",
+        "entry": "plugin/panel.html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "board",
+        "title": "Agent Monitor",
+        "extensions": [".agentmonitor"],
+        "entry": "plugin/board.html"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "board",
+        "title": "Agent Monitor board",
+        "extension": ".agentmonitor"
+      }
+    ]
+  }
+}
