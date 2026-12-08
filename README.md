@@ -29,8 +29,24 @@ Needs Orca 1.4.248 or newer (built on 1.4.288) with the `orca-ide` command on th
 
 Update with `orca plugin update`, remove with `orca plugin uninstall`.
 
-If Orca runs as `orca serve` with no window, `orca plugin open` and `orca plugin shot` refuse.
-Whether a paired desktop shows a plugin installed on such a server has not been tested.
+Install it on the Orca host whose agents you want to see: it reads that machine only.
+
+If Orca runs as `orca serve` with no window, `orca plugin open` and `orca plugin shot` are
+documented to refuse. Whether a paired desktop shows a plugin installed on such a server has not
+been tested.
+
+### Check after installing
+
+The page has been tested in a browser through a stand-in for Orca's panel bridge, not inside Orca.
+
+1. `orca plugin list` shows `kimnt93.agent-monitor` without an error.
+2. The **Agent Monitor** panel opens and lists your bots with their avatars. If it does not,
+   `orca plugin logs kimnt93.agent-monitor` says why.
+3. The header counts match `orca bot list` and `orca worktree ps` (allow for the refresh times
+   below).
+4. Click a bot, then **Open chat in Orca**: that chat comes to the front.
+5. Click a worker, then **Open workspace in Orca**: that workspace opens.
+6. Close the panel: no `orca-ide` processes keep being started.
 
 ## Run in a browser
 
