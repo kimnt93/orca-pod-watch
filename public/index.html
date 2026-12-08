@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orca Monitor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="sonar" aria-hidden="true"><i></i><i></i><i></i></span>
+      <h1>Orca Monitor</h1>
+      <span class="tag">read-only · this computer</span>
+    </div>
+    <div id="stats" class="stats"></div>
+    <div class="controls">
+      <span id="link" class="link" role="status">connecting</span>
+      <button id="motion" type="button" aria-pressed="false">Pause motion</button>
+      <details class="pop">
+        <summary>Data</summary>
+        <div class="popbody">
+          <h3>Sources</h3>
+          <ul id="sources"></ul>
+          <h3>What the CLI cannot tell</h3>
+          <ul class="gaps">
+            <li>Bots have no state of their own; it is derived from session states.</li>
+            <li>A worker has no task text or last ask, and no link to its chat session.</li>
+            <li>A Run mailbox names no bot; mail through it is matched by guess.</li>
+            <li>Chat ask and answer are cut to about 200 characters.</li>
+            <li>PR state is what Orca last recorded.</li>
+            <li>Sleeping agents and other computers can be missing.</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <aside class="panel roster" aria-label="Bots">
+      <h2>Bots</h2>
+      <ul id="roster"></ul>
+    </aside>
+
+    <section class="panel stage">
+      <div class="bar">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-tab="graph" aria-selected="true">Dependencies</button>
+          <button type="button" role="tab" data-tab="sessions" aria-selected="false">Sessions</button>
+          <button type="button" role="tab" data-tab="automations" aria-selected="false">Automations</button>
+        </div>
+        <div class="legend">
+          <span><i class="line solid"></i>reported by Orca</span>
+          <span><i class="line dashed"></i>inferred</span>
+          <span><i class="dot flow"></i>active now</span>
+        </div>
+        <div class="seg" id="scope">
+          <button type="button" data-scope="live" aria-pressed="true">Live</button>
+          <button type="button" data-scope="day" aria-pressed="false">Last 24 h</button>
+        </div>
+      </div>
+      <div class="view" id="view-graph"><svg id="graph" aria-label="Dependency graph"></svg></div>
+      <div class="view" id="view-sessions" hidden></div>
+      <div class="view" id="view-automations" hidden></div>
+    </section>
+
+    <section class="panel history" aria-label="History">
+      <div class="bar">
+        <h2>History</h2>
+        <div class="legend">
+          <span><i class="key worker"></i>worker run</span>
+          <span><i class="key mail"></i>mail</span>
+          <span><i class="key automation"></i>automation</span>
+          <span><i class="key item"></i>item</span>
+        </div>
+        <div class="seg" id="range">
+          <button type="button" data-hours="3" aria-pressed="false">3 h</button>
+          <button type="button" data-hours="24" aria-pressed="true">24 h</button>
+          <button type="button" data-hours="168" aria-pressed="false">7 d</button>
+        </div>
+      </div>
+      <div id="timeline" class="timeline"></div>
+    </section>
+  </main>
+
+  <aside id="detail" class="detail" aria-label="Details" hidden></aside>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
