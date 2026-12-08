@@ -170,9 +170,9 @@ test('only listed read commands can be built, with values that cannot be flags',
 test('session variables are removed and GNOME Orca is never chosen', () => {
   assert.deepEqual(
     cleanEnv({ HOME: '/h', ORCA_SESSION_ID: '1', ORCA_ENVIRONMENT: 'x', ORCA_USER_DATA_PATH: '/d' }),
-    { NODE_COMPILE_CACHE: '/h/.cache/orca-monitor/compile-cache', HOME: '/h', ORCA_USER_DATA_PATH: '/d' },
+    { NODE_COMPILE_CACHE: '/h/.cache/pod-watch/compile-cache', HOME: '/h', ORCA_USER_DATA_PATH: '/d' },
   );
-  assert.equal(findOrca({ ORCA_MONITOR_BIN: '/x/orca' }), '/x/orca');
+  assert.equal(findOrca({ POD_WATCH_BIN: '/x/orca' }), '/x/orca');
   try {
     assert.notEqual(findOrca({ PATH: '/usr/bin' }), '/usr/bin/orca');
   } catch (error) {

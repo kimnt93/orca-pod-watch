@@ -1,5 +1,6 @@
 import { h, compact, fresh } from './dom.js';
 import { harnessIcon } from './icons.js';
+import { unknown } from './select.js';
 
 const CHATS = new Set(['bot', 'session', 'worker']);
 const OPEN_LABEL = { chat: 'Open chat in Orca', workspace: 'Open workspace in Orca' };
@@ -15,7 +16,8 @@ function textBlock(title, value, expected) {
 }
 
 function usageFor(id, data) {
-  if (!data.usage?.scanned) return null;
+  // Which folders belong to a node comes from the worktree list.
+  if (!data.usage?.scanned || unknown(data, ['worktrees'])) return { counting: true };
   if (id.startsWith('bot:')) {
     return {
       use: data.usage.bots[id],
@@ -33,6 +35,9 @@ function usageFor(id, data) {
 function usageBlock(id, data) {
   const found = usageFor(id, data);
   if (!found) return [];
+  if (found.counting) {
+    return [h('h3', { text: 'Tokens, last 24 h' }), h('p', { class: 'note', text: 'Counting…' })];
+  }
   const { use, covers } = found;
   return [
     h('h3', { text: 'Tokens, last 24 h' }),
@@ -114,7 +119,8 @@ export function createDetail(root, { transport, onSelect, onClose, face }) {
     }
     if (openId !== id) return;
     const usage = usageFor(id, data);
-    const signature = JSON.stringify([id, detail, usage]);
+    const reading = data.pending.length > 0;
+    const signature = JSON.stringify([id, detail, usage, reading]);
     if (signature === last) return;
     last = signature;
     const scroll = root.scrollTop;
@@ -131,15 +137,16 @@ export function createDetail(root, { transport, onSelect, onClose, face }) {
     const harness = [...data.bots, ...data.workers].find((n) => n.id === id)?.harness
       ?? data.sessions.find((n) => n.id === id)?.agent;
     const status = h('p', { class: 'note', role: 'status', text: answer });
-    root.replaceChildren(
+    const parts = [
       shut,
       h('p', { class: 'kind', text: detail.kind }),
       h('div', { class: 'heading' },
         id.startsWith('bot:') ? face(id, detail.title) : null,
         h('h2', { text: detail.title })),
       h('p', {},
-        h('span', { class: 'chip', 'data-state': detail.status, text: detail.status }),
-        detail.inferred ? h('span', { class: 'badge guess', text: '≈ inferred' }) : null,
+        h('span', reading ? { class: 'chip', text: 'reading…' }
+          : { class: 'chip', 'data-state': detail.status, text: detail.status }),
+        !reading && detail.inferred ? h('span', { class: 'badge guess', text: '≈ inferred' }) : null,
         harness ? h('span', { class: 'badge' }, harnessIcon(harness), ` ${harness}`) : null),
       detail.open && transport.open ? h('p', {}, h('button', {
         type: 'button', class: 'primary', title: OPEN_HINT[detail.open],
@@ -148,6 +155,7 @@ export function createDetail(root, { transport, onSelect, onClose, face }) {
       status,
       detail.open && transport.open
         ? h('p', { class: 'note', text: OPEN_HINT[detail.open] }) : null,
+      reading ? h('p', { class: 'note', text: 'Still reading from Orca: this may be incomplete.' }) : null,
       h('dl', {}, ...detail.fields.flatMap(([name, value]) => [
         h('dt', { text: name }), h('dd', { text: value }),
       ])),
@@ -173,7 +181,9 @@ export function createDetail(root, { transport, onSelect, onClose, face }) {
       ] : []),
       ...connections(id, data, names, onSelect),
       ...detail.notes.map((note) => h('p', { class: 'note', text: note })),
-    );
+    ];
+    // replaceChildren would print an absent part as the word "null".
+    root.replaceChildren(...parts.filter(Boolean));
     root.scrollTop = scroll;
   }
 

@@ -20,7 +20,7 @@ createApp({
         alive();
         if (answer.snapshot) {
           revision = answer.revision;
-          loading = answer.snapshot.loading || !answer.snapshot.usage.scanned;
+          loading = answer.snapshot.pending.length > 0 || !answer.snapshot.usage.scanned;
           snapshot(answer.snapshot);
         }
       } catch {

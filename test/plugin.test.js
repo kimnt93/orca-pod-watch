@@ -13,12 +13,13 @@ import { fit, usageView } from '../lib/service.js';
 import { createUsage, projectKey } from '../lib/usage.js';
 import { page } from '../scripts/build.js';
 import { selectGraph } from '../ui/select.js';
+import { fakeBin } from './fake-bin.js';
 import { CHAT, TREE } from './fixtures.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function scratch(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-monitor-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'pod-watch-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -28,11 +29,11 @@ async function worker(t) {
   const log = join(dir, 'calls.jsonl');
   const before = { ...process.env };
   Object.assign(process.env, {
-    ORCA_MONITOR_BIN: join(ROOT, 'test/fake-orca.js'),
-    ORCA_MONITOR_TTL_SCALE: '0.01',
+    POD_WATCH_BIN: fakeBin(dir),
+    POD_WATCH_TTL_SCALE: '0.01',
     XDG_CACHE_HOME: join(dir, 'cache'),
-    ORCA_MONITOR_CLAUDE_DIR: join(dir, 'claude'),
-    ORCA_MONITOR_BOTS_DIR: join(dir, 'bots'),
+    POD_WATCH_CLAUDE_DIR: join(dir, 'claude'),
+    POD_WATCH_BOTS_DIR: join(dir, 'bots'),
     FAKE_LOG: log,
   });
   const module = await import(`../worker.js?${Math.random()}`);

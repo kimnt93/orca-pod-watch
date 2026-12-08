@@ -1,11 +1,15 @@
 {
   "manifestVersion": 2,
-  "id": "agent-monitor",
-  "name": "Agent Monitor",
-  "version": "0.1.0",
-  "description": "Live view of the bots, sessions, workers, dependencies, history and Claude token use on this computer. Reads through the orca CLI and local files, makes no network requests, and changes nothing except showing a chat or workspace you click.",
-  "author": { "name": "kimnt93" },
-  "repository": "https://github.com/kimnt93/orca-monitor",
+  "id": "pod-watch",
+  "publisher": "kimnt93",
+  "name": "Pod Watch",
+  "version": "1.0.0",
+  "description": "A live picture of your bots, sessions and workers: what depends on what, what happened, and Claude token use. It runs with your user account's access, reads local data only and makes no network requests.",
+  "author": { "name": "kimnt93", "url": "https://github.com/kimnt93" },
+  "repository": "https://github.com/kimnt93/pod-watch",
+  "homepage": "https://github.com/kimnt93/pod-watch",
+  "license": "MIT",
+  "icon": "images/icon.png",
   "engines": { "orca": ">=1.4.248" },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -14,7 +18,7 @@
     "panels": [
       {
         "id": "monitor",
-        "title": "Agent Monitor",
+        "title": "Pod Watch",
         "icon": "activity",
         "entry": "plugin/panel.html"
       }
@@ -22,17 +26,38 @@
     "customEditors": [
       {
         "id": "board",
-        "title": "Agent Monitor",
-        "extensions": [".agentmonitor"],
+        "title": "Pod Watch",
+        "extensions": [".podwatch"],
         "entry": "plugin/board.html"
       }
     ],
     "newFiles": [
       {
         "id": "board",
-        "title": "Agent Monitor board",
-        "extension": ".agentmonitor"
+        "title": "Pod Watch board",
+        "extension": ".podwatch"
       }
     ]
-  }
+  },
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "Pod Watch showing a graph that links bots to their workers, items and pull requests, with a history timeline below. Demo data."
+  },
+  "screenshots": [
+    {
+      "path": "images/overview.png",
+      "alt": "Header counts, the list of bots with their states, the flow graph and the 24 hour history. Demo data.",
+      "caption": "Everything at once: who is working and what depends on what (demo data)"
+    },
+    {
+      "path": "images/bot.png",
+      "alt": "One bot selected: its own workers, items and pull requests, with a detail panel showing state, token use and last answer. Demo data.",
+      "caption": "Click a bot to see only its own work (demo data)"
+    },
+    {
+      "path": "images/sessions.png",
+      "alt": "A table of agent sessions with their bot, state, worktree and pull request. Demo data.",
+      "caption": "Every open session, working ones first (demo data)"
+    }
+  ]
 }

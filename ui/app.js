@@ -1,13 +1,16 @@
 // The dashboard. `transport` is the only thing that differs between the web page and the plugin.
 import { h, ago, compact, fresh, initials, usageTitle } from './dom.js';
 import { harnessIcon } from './icons.js';
-import { rankBots } from './select.js';
+import { rankBots, unknown } from './select.js';
 import { createGraph } from './graph.js';
 import { createFlow } from './flow.js';
 import { createTimeline } from './timeline.js';
 import { createDetail } from './detail.js';
 
 const NARROW = 820;
+
+const RUNNING = ['workers', 'work', 'items'];
+const STATE = ['bots', 'worktrees', 'chats', ...RUNNING];
 
 export function createApp(transport) {
   const $ = (id) => document.getElementById(id);
@@ -75,10 +78,13 @@ export function createApp(transport) {
         roster.set(bot.id, card);
       }
       const { counts } = bot;
-      card.button.setAttribute('data-state', bot.state);
+      const of = (needs, value) => unknown(data, needs, bot.name) ?? value;
+      const gap = unknown(data, STATE, bot.name);
+      const state = gap ? 'unknown' : bot.state;
+      card.button.setAttribute('data-state', state);
       card.button.setAttribute('aria-pressed', String(view.focus === bot.id));
-      card.button.classList.toggle('guess', bot.inferred);
-      card.button.title = `${bot.name}\n${bot.basis}${bot.inferred ? ' (inferred)' : ''}`;
+      card.button.classList.toggle('guess', !gap && bot.inferred);
+      card.button.title = gap ? bot.name : `${bot.name}\n${bot.basis}${bot.inferred ? ' (inferred)' : ''}`;
       const picture = avatar(bot.id) ?? bot.name;
       if (card.shown !== picture) {
         card.shown = picture;
@@ -89,12 +95,17 @@ export function createApp(transport) {
         card.harness.replaceChildren(harnessIcon(bot.harness), bot.harness ?? '');
       }
       card.name.textContent = bot.name;
-      card.state.setAttribute('data-state', bot.state);
-      card.state.textContent = `${bot.inferred ? '≈ ' : ''}${bot.paused ? 'paused' : bot.state}`;
-      card.meta.textContent = `sessions ${counts.sessions} · workers ${counts.workers} · items ${counts.openItems}`;
-      card.meta.title = `${counts.workingSessions} sessions working · ${counts.worktrees} worktrees`;
-      const use = data.usage.bots[bot.id];
-      card.tokens.textContent = !data.usage.scanned ? 'counting tokens…'
+      card.state.setAttribute('data-state', state);
+      card.state.textContent = gap ? (gap === '…' ? 'reading…' : 'unknown')
+        : `${bot.inferred ? '≈ ' : ''}${bot.paused ? 'paused' : bot.state}`;
+      card.meta.textContent = `sessions ${of(['worktrees', 'chats'], counts.sessions)}`
+        + ` · workers ${of(RUNNING, counts.workers)} · items ${of(['items'], counts.openItems)}`;
+      card.meta.title = of(['worktrees', 'chats'],
+        `${counts.workingSessions} sessions working · ${counts.worktrees} worktrees`);
+      // Which folders are this bot's comes from the worktree list.
+      const counting = !data.usage.scanned || unknown(data, ['worktrees'], bot.name);
+      const use = counting ? null : data.usage.bots[bot.id];
+      card.tokens.textContent = counting ? 'counting tokens…'
         : use ? `${compact(fresh(use))} new · ${compact(use.cacheRead)} cached (24 h)` : 'no Claude usage in 24 h';
       card.tokens.title = use ? usageTitle(use) : '';
       // Moving a node that is already in place would drop focus and restart its animation.
@@ -110,15 +121,15 @@ export function createApp(transport) {
   const tiles = new Map();
 
   function renderStats() {
-    const count = (list, test) => list.filter(test).length;
+    const count = (needs, list, test) => unknown(data, needs) ?? list.filter(test).length;
     const { usage } = data;
     const values = [
-      ['working', 'bots working', count(data.bots, (b) => b.state === 'working')],
-      ['waiting', 'bots waiting', count(data.bots, (b) => b.state === 'waiting')],
-      ['idle', 'bots idle', count(data.bots, (b) => b.state === 'idle')],
-      ['working', 'sessions working', count(data.sessions, (x) => x.state === 'working')],
-      ['working', 'workers running', count(data.workers, (w) => w.state === 'working')],
-      ['open', 'PRs known open', count(data.prs, (p) => p.state === 'open')],
+      ['working', 'bots working', count(STATE, data.bots, (b) => b.state === 'working')],
+      ['waiting', 'bots waiting', count(STATE, data.bots, (b) => b.state === 'waiting')],
+      ['idle', 'bots idle', count(STATE, data.bots, (b) => b.state === 'idle')],
+      ['working', 'sessions working', count(['worktrees'], data.sessions, (x) => x.state === 'working')],
+      ['working', 'workers running', count(RUNNING, data.workers, (w) => w.state === 'working')],
+      ['open', 'PRs known open', count(['worktrees', 'work', 'items'], data.prs, (p) => p.state === 'open')],
       ['done', 'new Claude tokens, 24 h', usage.scanned ? compact(fresh(usage.all)) : '…',
         usage.scanned ? `All Claude Code transcripts on this computer.\n${usageTitle(usage.all)}` : 'counting'],
     ];
@@ -142,6 +153,12 @@ export function createApp(transport) {
   const chip = (state, text = state) => h('span', { class: 'chip', 'data-state': state, text });
   const cell = (label, ...children) => h('td', { 'data-label': label }, ...children);
 
+  const empty = (needs, none) => {
+    const gap = unknown(data, needs);
+    const text = gap === '…' ? 'Reading…' : gap ? 'Could not be read.' : none;
+    return h('p', { class: 'empty', text });
+  };
+
   function renderSessions() {
     const trees = new Map(data.worktrees.map((t) => [t.id, t]));
     const bots = new Map(data.bots.map((b) => [b.id, b.name]));
@@ -154,7 +171,7 @@ export function createApp(transport) {
         const pr = prs.get(tree?.prId);
         return h('tr', {},
           cell('Session', h('span', { class: 'named' }, harnessIcon(x.agent), open(x.id, x.title))),
-          cell('Bot', bots.get(x.botId) ?? 'no bot'),
+          cell('Bot', bots.get(x.botId) ?? unknown(data, ['bots', 'chats']) ?? 'no bot'),
           cell('State', chip(x.state)),
           cell('Worktree', tree ? `${tree.repo ?? ''} · ${tree.name}` : ''),
           cell('PR', pr ? open(pr.id, `${pr.ref} (${pr.state})`) : null),
@@ -162,7 +179,7 @@ export function createApp(transport) {
       });
     $('view-sessions').replaceChildren(rows.length
       ? table(['Session', 'Bot', 'State', 'Worktree', 'PR', 'Updated'], rows)
-      : h('p', { class: 'empty', text: 'No agent sessions listed.' }));
+      : empty(['worktrees'], 'No agent sessions listed.'));
   }
 
   function renderAutomations() {
@@ -178,7 +195,7 @@ export function createApp(transport) {
         cell('Last status', a.lastStatus ?? '')));
     $('view-automations').replaceChildren(rows.length
       ? table(['Automation', 'Bot', 'Schedule', 'Next run', 'Last run', 'Last status'], rows)
-      : h('p', { class: 'empty', text: 'No automations.' }));
+      : empty(['automations'], 'No automations.'));
   }
 
   function renderSources() {
@@ -213,7 +230,7 @@ export function createApp(transport) {
 
   function render() {
     if (!data) return;
-    document.body.classList.toggle('loading', data.loading);
+    document.body.classList.toggle('loading', data.loading || data.pending.length > 0);
     $('showall').hidden = !view.focus;
     renderStats();
     renderRoster();

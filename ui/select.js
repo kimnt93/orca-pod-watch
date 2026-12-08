@@ -7,6 +7,17 @@ export const rankBots = (bots) => [...bots].sort(
   (a, b) => RANK[a.state] - RANK[b.state] || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0),
 );
 
+// What to show instead of a figure whose reads have not all answered: '…' while reading, '?' when
+// a read failed with nothing to fall back on, null when the figure is complete.
+export function unknown(data, needs, bot = null) {
+  const lacks = (keys = []) => keys.some((key) => {
+    const [group, name] = key.split(/:(.*)/s);
+    return needs.includes(group) && (!bot || !name || name === bot);
+  });
+  if (lacks(data.pending)) return '…';
+  return lacks(data.missing) ? '?' : null;
+}
+
 export function selectGraph(data, scope, focus = null, now = Date.now()) {
   const window = scope === 'live' ? HOUR : 24 * HOUR;
   const mine = (node) => !focus || node.botId === focus;

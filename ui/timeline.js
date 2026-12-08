@@ -1,4 +1,5 @@
 import { s, h, clip } from './dom.js';
+import { unknown } from './select.js';
 
 const ROW = 9;
 const MAX_STACK = 4;
@@ -35,7 +36,9 @@ export function createTimeline(root, { onSelect }) {
       lanes.get(key).push(event);
     }
     if (!lanes.size) {
-      root.replaceChildren(h('p', { class: 'empty', text: 'No history in this window.' }));
+      const gap = unknown(data, ['inbox', 'automationRuns', 'items']);
+      const text = gap === '…' ? 'Reading history…' : gap ? 'History could not be read.' : 'No history in this window.';
+      root.replaceChildren(h('p', { class: 'empty', text }));
       return;
     }
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Orca Monitor</title>
+  <title>Pod Watch</title>
   <link rel="icon" href="data:,">
 <style>
 /* Colours follow Orca's theme inside the plugin and fall back to a dark palette elsewhere. */
@@ -385,7 +385,7 @@ body.still-hidden *, body.still-hidden *::before, body.still-hidden *::after { a
   <header>
     <div class="brand">
       <span class="sonar" aria-hidden="true"></span>
-      <h1>Orca Monitor</h1>
+      <h1>Pod Watch</h1>
     </div>
     <div id="stats" class="stats"></div>
     <div class="controls">
@@ -553,6 +553,17 @@ const rankBots = (bots) => [...bots].sort(
   (a, b) => RANK[a.state] - RANK[b.state] || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0),
 );
 
+// What to show instead of a figure whose reads have not all answered: '…' while reading, '?' when
+// a read failed with nothing to fall back on, null when the figure is complete.
+function unknown(data, needs, bot = null) {
+  const lacks = (keys = []) => keys.some((key) => {
+    const [group, name] = key.split(/:(.*)/s);
+    return needs.includes(group) && (!bot || !name || name === bot);
+  });
+  if (lacks(data.pending)) return '…';
+  return lacks(data.missing) ? '?' : null;
+}
+
 function selectGraph(data, scope, focus = null, now = Date.now()) {
   const window = scope === 'live' ? HOUR : 24 * HOUR;
   const mine = (node) => !focus || node.botId === focus;
@@ -643,18 +654,21 @@ function order(columns, edges) {
     columns[key].forEach((node, i) => row.set(node.id, i));
   }
 }
-return { rankBots, selectGraph, order };
+return { rankBots, unknown, selectGraph, order };
 })();
 const $graph = (() => {
 const { s, clip, initials } = $dom;
 const { harnessPath } = $icons;
-const { order, selectGraph } = $select;
+const { order, selectGraph, unknown } = $select;
 
 const COLUMNS = [
-  { key: 'bot', title: 'Bots', x: 80, w: 220, h: 40 },
-  { key: 'work', title: 'Workers and sessions', x: 340, w: 220, h: 36 },
-  { key: 'item', title: 'Items', x: 600, w: 220, h: 36 },
-  { key: 'pr', title: 'Pull requests', x: 860, w: 190, h: 36 },
+  { key: 'bot', title: 'Bots', x: 80, w: 220, h: 40, needs: ['bots'] },
+  {
+    key: 'work', title: 'Workers and sessions', x: 340, w: 220, h: 36,
+    needs: ['worktrees', 'workers', 'chats', 'work', 'items'],
+  },
+  { key: 'item', title: 'Items', x: 600, w: 220, h: 36, needs: ['items'] },
+  { key: 'pr', title: 'Pull requests', x: 860, w: 190, h: 36, needs: ['worktrees', 'work', 'items'] },
 ];
 const WIDTH = 1055;
 const GAP = 8;
@@ -790,7 +804,8 @@ function createGraph(svg, { onSelect, avatar }) {
     for (const column of COLUMNS) {
       const all = columns[column.key];
       const shown = column.key === 'bot' ? all : all.slice(0, MAX_ROWS);
-      labels.push(s('text', { x: column.x, y: 16, class: 'column', text: `${column.title} · ${all.length}` }));
+      const gap = unknown(data, column.needs);
+      labels.push(s('text', { x: column.x, y: 16, class: 'column', text: `${column.title} · ${gap ?? all.length}` }));
       shown.forEach((node, i) => {
         const y = TOP + i * (column.h + GAP) + column.h / 2;
         place.set(node.id, { x: column.x, y, w: column.w, node, column });
@@ -800,7 +815,8 @@ function createGraph(svg, { onSelect, avatar }) {
         labels.push(s('text', { x: column.x, y: end + 12, class: 'more', text: `+${all.length - shown.length} more not drawn` }));
       }
       if (!all.length) {
-        labels.push(s('text', { x: column.x, y: TOP + 20, class: 'more', text: 'nothing right now' }));
+        const text = gap === '…' ? 'reading…' : gap ? 'could not be read' : 'nothing right now';
+        labels.push(s('text', { x: column.x, y: TOP + 20, class: 'more', text }));
       }
       height = Math.max(height, end + 24);
     }
@@ -855,7 +871,7 @@ const $flow = (() => {
 // The same flow as an indented tree, for the narrow sidebar.
 const { h } = $dom;
 const { harnessIcon } = $icons;
-const { selectGraph } = $select;
+const { selectGraph, unknown } = $select;
 
 function createFlow(root, { onSelect, face }) {
   function render(data, scope, focus) {
@@ -886,6 +902,7 @@ function createFlow(root, { onSelect, face }) {
       next.length ? h('ul', {}, ...next.map((e) => branch(e.to, e, depth + 1))) : null);
     }
 
+    const needs = ['bots', 'worktrees', 'workers', 'chats', 'work', 'items'];
     const blocks = [];
     let quiet = 0;
     for (const bot of columns.bot) {
@@ -904,7 +921,7 @@ function createFlow(root, { onSelect, face }) {
           face(bot.id, bot.title), h('b', { text: bot.title }),
           h('span', { class: 'chip', 'data-state': bot.state, text: bot.sub })),
         children.length || items.length ? h('ul', {}, ...children, ...items)
-          : h('p', { class: 'empty', text: 'Nothing running or open.' }),
+          : h('p', { class: 'empty', text: unknown(data, needs, bot.title) ? 'Not all read yet.' : 'Nothing running or open.' }),
         focus && mail.length ? h('ul', { class: 'mailto' }, ...mail.map((e) => {
           const away = e.from === bot.id;
           const other = nodes.get(away ? e.to : e.from);
@@ -914,7 +931,8 @@ function createFlow(root, { onSelect, face }) {
               h('span', { text: `${e.inferred ? '≈ ' : ''}${away ? '→ to' : '← from'} ${other.title} · ${e.count}` })));
         })) : null));
     }
-    if (quiet) blocks.push(h('p', { class: 'empty', text: `${quiet} bot(s) with nothing live.` }));
+    if (unknown(data, needs)) blocks.push(h('p', { class: 'empty', text: 'Not all read yet.' }));
+    else if (quiet) blocks.push(h('p', { class: 'empty', text: `${quiet} bot(s) with nothing live.` }));
     const scroll = root.parentElement.scrollTop;
     root.replaceChildren(...blocks);
     root.parentElement.scrollTop = scroll;
@@ -926,6 +944,7 @@ return { createFlow };
 })();
 const $timeline = (() => {
 const { s, h, clip } = $dom;
+const { unknown } = $select;
 
 const ROW = 9;
 const MAX_STACK = 4;
@@ -962,7 +981,9 @@ function createTimeline(root, { onSelect }) {
       lanes.get(key).push(event);
     }
     if (!lanes.size) {
-      root.replaceChildren(h('p', { class: 'empty', text: 'No history in this window.' }));
+      const gap = unknown(data, ['inbox', 'automationRuns', 'items']);
+      const text = gap === '…' ? 'Reading history…' : gap ? 'History could not be read.' : 'No history in this window.';
+      root.replaceChildren(h('p', { class: 'empty', text }));
       return;
     }
 
@@ -1045,6 +1066,7 @@ return { createTimeline };
 const $detail = (() => {
 const { h, compact, fresh } = $dom;
 const { harnessIcon } = $icons;
+const { unknown } = $select;
 
 const CHATS = new Set(['bot', 'session', 'worker']);
 const OPEN_LABEL = { chat: 'Open chat in Orca', workspace: 'Open workspace in Orca' };
@@ -1060,7 +1082,8 @@ function textBlock(title, value, expected) {
 }
 
 function usageFor(id, data) {
-  if (!data.usage?.scanned) return null;
+  // Which folders belong to a node comes from the worktree list.
+  if (!data.usage?.scanned || unknown(data, ['worktrees'])) return { counting: true };
   if (id.startsWith('bot:')) {
     return {
       use: data.usage.bots[id],
@@ -1078,6 +1101,9 @@ function usageFor(id, data) {
 function usageBlock(id, data) {
   const found = usageFor(id, data);
   if (!found) return [];
+  if (found.counting) {
+    return [h('h3', { text: 'Tokens, last 24 h' }), h('p', { class: 'note', text: 'Counting…' })];
+  }
   const { use, covers } = found;
   return [
     h('h3', { text: 'Tokens, last 24 h' }),
@@ -1159,7 +1185,8 @@ function createDetail(root, { transport, onSelect, onClose, face }) {
     }
     if (openId !== id) return;
     const usage = usageFor(id, data);
-    const signature = JSON.stringify([id, detail, usage]);
+    const reading = data.pending.length > 0;
+    const signature = JSON.stringify([id, detail, usage, reading]);
     if (signature === last) return;
     last = signature;
     const scroll = root.scrollTop;
@@ -1176,15 +1203,16 @@ function createDetail(root, { transport, onSelect, onClose, face }) {
     const harness = [...data.bots, ...data.workers].find((n) => n.id === id)?.harness
       ?? data.sessions.find((n) => n.id === id)?.agent;
     const status = h('p', { class: 'note', role: 'status', text: answer });
-    root.replaceChildren(
+    const parts = [
       shut,
       h('p', { class: 'kind', text: detail.kind }),
       h('div', { class: 'heading' },
         id.startsWith('bot:') ? face(id, detail.title) : null,
         h('h2', { text: detail.title })),
       h('p', {},
-        h('span', { class: 'chip', 'data-state': detail.status, text: detail.status }),
-        detail.inferred ? h('span', { class: 'badge guess', text: '≈ inferred' }) : null,
+        h('span', reading ? { class: 'chip', text: 'reading…' }
+          : { class: 'chip', 'data-state': detail.status, text: detail.status }),
+        !reading && detail.inferred ? h('span', { class: 'badge guess', text: '≈ inferred' }) : null,
         harness ? h('span', { class: 'badge' }, harnessIcon(harness), ` ${harness}`) : null),
       detail.open && transport.open ? h('p', {}, h('button', {
         type: 'button', class: 'primary', title: OPEN_HINT[detail.open],
@@ -1193,6 +1221,7 @@ function createDetail(root, { transport, onSelect, onClose, face }) {
       status,
       detail.open && transport.open
         ? h('p', { class: 'note', text: OPEN_HINT[detail.open] }) : null,
+      reading ? h('p', { class: 'note', text: 'Still reading from Orca: this may be incomplete.' }) : null,
       h('dl', {}, ...detail.fields.flatMap(([name, value]) => [
         h('dt', { text: name }), h('dd', { text: value }),
       ])),
@@ -1218,7 +1247,9 @@ function createDetail(root, { transport, onSelect, onClose, face }) {
       ] : []),
       ...connections(id, data, names, onSelect),
       ...detail.notes.map((note) => h('p', { class: 'note', text: note })),
-    );
+    ];
+    // replaceChildren would print an absent part as the word "null".
+    root.replaceChildren(...parts.filter(Boolean));
     root.scrollTop = scroll;
   }
 
@@ -1241,13 +1272,16 @@ const $app = (() => {
 // The dashboard. `transport` is the only thing that differs between the web page and the plugin.
 const { h, ago, compact, fresh, initials, usageTitle } = $dom;
 const { harnessIcon } = $icons;
-const { rankBots } = $select;
+const { rankBots, unknown } = $select;
 const { createGraph } = $graph;
 const { createFlow } = $flow;
 const { createTimeline } = $timeline;
 const { createDetail } = $detail;
 
 const NARROW = 820;
+
+const RUNNING = ['workers', 'work', 'items'];
+const STATE = ['bots', 'worktrees', 'chats', ...RUNNING];
 
 function createApp(transport) {
   const $ = (id) => document.getElementById(id);
@@ -1315,10 +1349,13 @@ function createApp(transport) {
         roster.set(bot.id, card);
       }
       const { counts } = bot;
-      card.button.setAttribute('data-state', bot.state);
+      const of = (needs, value) => unknown(data, needs, bot.name) ?? value;
+      const gap = unknown(data, STATE, bot.name);
+      const state = gap ? 'unknown' : bot.state;
+      card.button.setAttribute('data-state', state);
       card.button.setAttribute('aria-pressed', String(view.focus === bot.id));
-      card.button.classList.toggle('guess', bot.inferred);
-      card.button.title = `${bot.name}\n${bot.basis}${bot.inferred ? ' (inferred)' : ''}`;
+      card.button.classList.toggle('guess', !gap && bot.inferred);
+      card.button.title = gap ? bot.name : `${bot.name}\n${bot.basis}${bot.inferred ? ' (inferred)' : ''}`;
       const picture = avatar(bot.id) ?? bot.name;
       if (card.shown !== picture) {
         card.shown = picture;
@@ -1329,12 +1366,17 @@ function createApp(transport) {
         card.harness.replaceChildren(harnessIcon(bot.harness), bot.harness ?? '');
       }
       card.name.textContent = bot.name;
-      card.state.setAttribute('data-state', bot.state);
-      card.state.textContent = `${bot.inferred ? '≈ ' : ''}${bot.paused ? 'paused' : bot.state}`;
-      card.meta.textContent = `sessions ${counts.sessions} · workers ${counts.workers} · items ${counts.openItems}`;
-      card.meta.title = `${counts.workingSessions} sessions working · ${counts.worktrees} worktrees`;
-      const use = data.usage.bots[bot.id];
-      card.tokens.textContent = !data.usage.scanned ? 'counting tokens…'
+      card.state.setAttribute('data-state', state);
+      card.state.textContent = gap ? (gap === '…' ? 'reading…' : 'unknown')
+        : `${bot.inferred ? '≈ ' : ''}${bot.paused ? 'paused' : bot.state}`;
+      card.meta.textContent = `sessions ${of(['worktrees', 'chats'], counts.sessions)}`
+        + ` · workers ${of(RUNNING, counts.workers)} · items ${of(['items'], counts.openItems)}`;
+      card.meta.title = of(['worktrees', 'chats'],
+        `${counts.workingSessions} sessions working · ${counts.worktrees} worktrees`);
+      // Which folders are this bot's comes from the worktree list.
+      const counting = !data.usage.scanned || unknown(data, ['worktrees'], bot.name);
+      const use = counting ? null : data.usage.bots[bot.id];
+      card.tokens.textContent = counting ? 'counting tokens…'
         : use ? `${compact(fresh(use))} new · ${compact(use.cacheRead)} cached (24 h)` : 'no Claude usage in 24 h';
       card.tokens.title = use ? usageTitle(use) : '';
       // Moving a node that is already in place would drop focus and restart its animation.
@@ -1350,15 +1392,15 @@ function createApp(transport) {
   const tiles = new Map();
 
   function renderStats() {
-    const count = (list, test) => list.filter(test).length;
+    const count = (needs, list, test) => unknown(data, needs) ?? list.filter(test).length;
     const { usage } = data;
     const values = [
-      ['working', 'bots working', count(data.bots, (b) => b.state === 'working')],
-      ['waiting', 'bots waiting', count(data.bots, (b) => b.state === 'waiting')],
-      ['idle', 'bots idle', count(data.bots, (b) => b.state === 'idle')],
-      ['working', 'sessions working', count(data.sessions, (x) => x.state === 'working')],
-      ['working', 'workers running', count(data.workers, (w) => w.state === 'working')],
-      ['open', 'PRs known open', count(data.prs, (p) => p.state === 'open')],
+      ['working', 'bots working', count(STATE, data.bots, (b) => b.state === 'working')],
+      ['waiting', 'bots waiting', count(STATE, data.bots, (b) => b.state === 'waiting')],
+      ['idle', 'bots idle', count(STATE, data.bots, (b) => b.state === 'idle')],
+      ['working', 'sessions working', count(['worktrees'], data.sessions, (x) => x.state === 'working')],
+      ['working', 'workers running', count(RUNNING, data.workers, (w) => w.state === 'working')],
+      ['open', 'PRs known open', count(['worktrees', 'work', 'items'], data.prs, (p) => p.state === 'open')],
       ['done', 'new Claude tokens, 24 h', usage.scanned ? compact(fresh(usage.all)) : '…',
         usage.scanned ? `All Claude Code transcripts on this computer.\n${usageTitle(usage.all)}` : 'counting'],
     ];
@@ -1382,6 +1424,12 @@ function createApp(transport) {
   const chip = (state, text = state) => h('span', { class: 'chip', 'data-state': state, text });
   const cell = (label, ...children) => h('td', { 'data-label': label }, ...children);
 
+  const empty = (needs, none) => {
+    const gap = unknown(data, needs);
+    const text = gap === '…' ? 'Reading…' : gap ? 'Could not be read.' : none;
+    return h('p', { class: 'empty', text });
+  };
+
   function renderSessions() {
     const trees = new Map(data.worktrees.map((t) => [t.id, t]));
     const bots = new Map(data.bots.map((b) => [b.id, b.name]));
@@ -1394,7 +1442,7 @@ function createApp(transport) {
         const pr = prs.get(tree?.prId);
         return h('tr', {},
           cell('Session', h('span', { class: 'named' }, harnessIcon(x.agent), open(x.id, x.title))),
-          cell('Bot', bots.get(x.botId) ?? 'no bot'),
+          cell('Bot', bots.get(x.botId) ?? unknown(data, ['bots', 'chats']) ?? 'no bot'),
           cell('State', chip(x.state)),
           cell('Worktree', tree ? `${tree.repo ?? ''} · ${tree.name}` : ''),
           cell('PR', pr ? open(pr.id, `${pr.ref} (${pr.state})`) : null),
@@ -1402,7 +1450,7 @@ function createApp(transport) {
       });
     $('view-sessions').replaceChildren(rows.length
       ? table(['Session', 'Bot', 'State', 'Worktree', 'PR', 'Updated'], rows)
-      : h('p', { class: 'empty', text: 'No agent sessions listed.' }));
+      : empty(['worktrees'], 'No agent sessions listed.'));
   }
 
   function renderAutomations() {
@@ -1418,7 +1466,7 @@ function createApp(transport) {
         cell('Last status', a.lastStatus ?? '')));
     $('view-automations').replaceChildren(rows.length
       ? table(['Automation', 'Bot', 'Schedule', 'Next run', 'Last run', 'Last status'], rows)
-      : h('p', { class: 'empty', text: 'No automations.' }));
+      : empty(['automations'], 'No automations.'));
   }
 
   function renderSources() {
@@ -1453,7 +1501,7 @@ function createApp(transport) {
 
   function render() {
     if (!data) return;
-    document.body.classList.toggle('loading', data.loading);
+    document.body.classList.toggle('loading', data.loading || data.pending.length > 0);
     $('showall').hidden = !view.focus;
     renderStats();
     renderRoster();
@@ -1594,7 +1642,7 @@ createApp({
         alive();
         if (answer.snapshot) {
           revision = answer.revision;
-          loading = answer.snapshot.loading || !answer.snapshot.usage.scanned;
+          loading = answer.snapshot.pending.length > 0 || !answer.snapshot.usage.scanned;
           snapshot(answer.snapshot);
         }
       } catch {

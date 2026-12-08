@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fakeBin } from './fake-bin.js';
 import { MARKUP } from './fixtures.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -27,22 +28,22 @@ const READS = [
 ];
 
 async function start(t, env = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-monitor-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'pod-watch-test-'));
   const log = join(dir, 'calls.jsonl');
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
     env: {
       ...process.env,
-      ORCA_MONITOR_BIN: join(ROOT, 'test/fake-orca.js'),
-      ORCA_MONITOR_PORT: '0',
-      ORCA_MONITOR_TTL_SCALE: '0.02',
+      POD_WATCH_BIN: fakeBin(dir),
+      POD_WATCH_PORT: '0',
+      POD_WATCH_TTL_SCALE: '0.02',
       ORCA_SESSION_ID: 'caller-session',
       ORCA_TERMINAL_HANDLE: 'caller-terminal',
       ORCA_USER_DATA_PATH: undefined,
       XDG_CACHE_HOME: join(dir, 'cache'),
       // Never the real transcripts or avatars.
-      ORCA_MONITOR_CLAUDE_DIR: join(dir, 'claude'),
-      ORCA_MONITOR_BOTS_DIR: join(dir, 'bots'),
+      POD_WATCH_CLAUDE_DIR: join(dir, 'claude'),
+      POD_WATCH_BOTS_DIR: join(dir, 'bots'),
       FAKE_LOG: log,
       ...env,
     },
@@ -217,7 +218,10 @@ function stubDocument() {
       setAttribute(name, value) { this.attrs[name] = value; },
       addEventListener() {},
       append(...more) { this.children.push(...more.map((m) => (typeof m === 'string' ? { textContent: m } : m))); },
-      replaceChildren(...more) { this.children = more.filter(Boolean); },
+      // As in a browser, anything that is not a node is added as its text.
+      replaceChildren(...more) {
+        this.children = more.map((m) => (m && typeof m === 'object' ? m : { textContent: String(m) }));
+      },
     };
     for (const name of ['innerHTML', 'outerHTML']) {
       Object.defineProperty(node, name, { set() { throw new Error(`${name} used`); } });
@@ -250,6 +254,7 @@ test('HTML in chat text stays text', async (t) => {
   const nodes = walk(root);
   assert.ok(nodes.some((n) => n.textContent === MARKUP), 'markup is shown verbatim');
   assert.ok(!nodes.some((n) => n.tag === 'img' || n.tag === 'script'));
+  assert.ok(!nodes.some((n) => n.textContent === 'null'), 'an absent part leaves no text behind');
   for (const file of readdirSync(join(ROOT, 'ui')).filter((f) => f.endsWith('.js'))) {
     const source = readFileSync(join(ROOT, 'ui', file), 'utf8');
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(source), file);
@@ -258,7 +263,7 @@ test('HTML in chat text stays text', async (t) => {
 
 test('a hung command is killed and the rest is still served', async (t) => {
   const { port, calls } = await start(t, {
-    FAKE_HANG: 'orchestration inbox', ORCA_MONITOR_TIMEOUT_MS: '600',
+    FAKE_HANG: 'orchestration inbox', POD_WATCH_TIMEOUT_MS: '600',
   });
   const page = await watch(port, (s) => s.bots.length > 0 && s.workers.length > 0
     && s.sources.some((x) => x.key === 'inbox' && x.error?.code === 'timeout'));

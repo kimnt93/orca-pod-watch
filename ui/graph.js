@@ -1,12 +1,15 @@
 import { s, clip, initials } from './dom.js';
 import { harnessPath } from './icons.js';
-import { order, selectGraph } from './select.js';
+import { order, selectGraph, unknown } from './select.js';
 
 const COLUMNS = [
-  { key: 'bot', title: 'Bots', x: 80, w: 220, h: 40 },
-  { key: 'work', title: 'Workers and sessions', x: 340, w: 220, h: 36 },
-  { key: 'item', title: 'Items', x: 600, w: 220, h: 36 },
-  { key: 'pr', title: 'Pull requests', x: 860, w: 190, h: 36 },
+  { key: 'bot', title: 'Bots', x: 80, w: 220, h: 40, needs: ['bots'] },
+  {
+    key: 'work', title: 'Workers and sessions', x: 340, w: 220, h: 36,
+    needs: ['worktrees', 'workers', 'chats', 'work', 'items'],
+  },
+  { key: 'item', title: 'Items', x: 600, w: 220, h: 36, needs: ['items'] },
+  { key: 'pr', title: 'Pull requests', x: 860, w: 190, h: 36, needs: ['worktrees', 'work', 'items'] },
 ];
 const WIDTH = 1055;
 const GAP = 8;
@@ -142,7 +145,8 @@ export function createGraph(svg, { onSelect, avatar }) {
     for (const column of COLUMNS) {
       const all = columns[column.key];
       const shown = column.key === 'bot' ? all : all.slice(0, MAX_ROWS);
-      labels.push(s('text', { x: column.x, y: 16, class: 'column', text: `${column.title} · ${all.length}` }));
+      const gap = unknown(data, column.needs);
+      labels.push(s('text', { x: column.x, y: 16, class: 'column', text: `${column.title} · ${gap ?? all.length}` }));
       shown.forEach((node, i) => {
         const y = TOP + i * (column.h + GAP) + column.h / 2;
         place.set(node.id, { x: column.x, y, w: column.w, node, column });
@@ -152,7 +156,8 @@ export function createGraph(svg, { onSelect, avatar }) {
         labels.push(s('text', { x: column.x, y: end + 12, class: 'more', text: `+${all.length - shown.length} more not drawn` }));
       }
       if (!all.length) {
-        labels.push(s('text', { x: column.x, y: TOP + 20, class: 'more', text: 'nothing right now' }));
+        const text = gap === '…' ? 'reading…' : gap ? 'could not be read' : 'nothing right now';
+        labels.push(s('text', { x: column.x, y: TOP + 20, class: 'more', text }));
       }
       height = Math.max(height, end + 24);
     }

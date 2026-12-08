@@ -1,7 +1,7 @@
 // The same flow as an indented tree, for the narrow sidebar.
 import { h } from './dom.js';
 import { harnessIcon } from './icons.js';
-import { selectGraph } from './select.js';
+import { selectGraph, unknown } from './select.js';
 
 export function createFlow(root, { onSelect, face }) {
   function render(data, scope, focus) {
@@ -32,6 +32,7 @@ export function createFlow(root, { onSelect, face }) {
       next.length ? h('ul', {}, ...next.map((e) => branch(e.to, e, depth + 1))) : null);
     }
 
+    const needs = ['bots', 'worktrees', 'workers', 'chats', 'work', 'items'];
     const blocks = [];
     let quiet = 0;
     for (const bot of columns.bot) {
@@ -50,7 +51,7 @@ export function createFlow(root, { onSelect, face }) {
           face(bot.id, bot.title), h('b', { text: bot.title }),
           h('span', { class: 'chip', 'data-state': bot.state, text: bot.sub })),
         children.length || items.length ? h('ul', {}, ...children, ...items)
-          : h('p', { class: 'empty', text: 'Nothing running or open.' }),
+          : h('p', { class: 'empty', text: unknown(data, needs, bot.title) ? 'Not all read yet.' : 'Nothing running or open.' }),
         focus && mail.length ? h('ul', { class: 'mailto' }, ...mail.map((e) => {
           const away = e.from === bot.id;
           const other = nodes.get(away ? e.to : e.from);
@@ -60,7 +61,8 @@ export function createFlow(root, { onSelect, face }) {
               h('span', { text: `${e.inferred ? '≈ ' : ''}${away ? '→ to' : '← from'} ${other.title} · ${e.count}` })));
         })) : null));
     }
-    if (quiet) blocks.push(h('p', { class: 'empty', text: `${quiet} bot(s) with nothing live.` }));
+    if (unknown(data, needs)) blocks.push(h('p', { class: 'empty', text: 'Not all read yet.' }));
+    else if (quiet) blocks.push(h('p', { class: 'empty', text: `${quiet} bot(s) with nothing live.` }));
     const scroll = root.parentElement.scrollTop;
     root.replaceChildren(...blocks);
     root.parentElement.scrollTop = scroll;
