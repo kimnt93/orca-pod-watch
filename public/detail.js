@@ -1,7 +1,11 @@
 import { h } from './dom.js';
 
-function textBlock(title, value) {
-  return value ? [h('h3', { text: title }), h('div', { class: 'quote', text: value })] : [];
+const CHATS = new Set(['bot', 'session', 'worker']);
+
+// Kinds that have a chat say so when Orca reports no text, so a gap is not mistaken for silence.
+function textBlock(title, value, expected) {
+  if (value) return [h('h3', { text: title }), h('div', { class: 'quote', text: value })];
+  return expected ? [h('h3', { text: title }), h('p', { class: 'note', text: 'Not reported by Orca.' })] : [];
 }
 
 function connections(id, data, names, onSelect) {
@@ -71,8 +75,8 @@ export function createDetail(root, { onSelect, onClose }) {
       h('dl', {}, ...detail.fields.flatMap(([name, value]) => [
         h('dt', { text: name }), h('dd', { text: value }),
       ])),
-      ...textBlock(detail.askLabel ?? 'Last ask', detail.lastAsk),
-      ...textBlock(detail.answerLabel ?? 'Last answer', detail.lastAnswer),
+      ...textBlock(detail.askLabel ?? 'Last ask', detail.lastAsk, CHATS.has(detail.kind)),
+      ...textBlock(detail.answerLabel ?? 'Last answer', detail.lastAnswer, CHATS.has(detail.kind)),
       ...(detail.prs.length ? [
         h('h3', { text: 'Pull requests' }),
         h('ul', { class: 'rel' }, ...detail.prs.map((pr) => h('li', {},

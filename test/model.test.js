@@ -95,6 +95,22 @@ test('details carry last ask and answer; the snapshot carries neither', () => {
   assert.ok(!wire.includes('onerror'));
 });
 
+test('a live worker shows session text only as a marked guess', () => {
+  const { details } = snapshot();
+  const worker = details.get('worker:ctx_1');
+  assert.equal(worker.lastAsk, 'please do s-worker');
+  assert.match(worker.askLabel, /inferred/);
+  assert.match(worker.answerLabel, /inferred/);
+  const settled = details.get('worker:ctx_2');
+  assert.equal(settled.lastAsk, null);
+
+  const all = scenario(NOW);
+  const tree = all['worktree ps'].worktrees.find((w) => w.worktreeId === 'wt-login');
+  tree.agents.push({ ...tree.agents[0], orcaSessionId: 's-second', paneKey: 'p2' });
+  const two = buildSnapshot(rawFrom(all), NOW).details.get('worker:ctx_1');
+  assert.equal(two.lastAsk, null);
+});
+
 test('history holds mail, worker runs, automation runs and items, newest first', () => {
   const { snapshot: snap } = snapshot();
   const kinds = new Set(snap.events.map((e) => e.kind));
