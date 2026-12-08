@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildArgv, isSafeName } from '../lib/commands.js';
 import { buildSnapshot, deriveBotState, parseTime, prKey, safeUrl, workerState } from '../lib/model.js';
 import { cleanEnv, findOrca } from '../lib/orca.js';
-import { scenario } from './fixtures.js';
+import { CHAT, TREE, scenario } from './fixtures.js';
 
 const NOW = Date.parse('2026-01-10T12:00:00Z');
 
@@ -60,7 +60,7 @@ test('mail between two bot chats is a reported handoff edge', () => {
 test('mail through a Run mailbox is attributed only as a marked guess', () => {
   const all = scenario(NOW);
   all['orchestration inbox'].messages = [{
-    id: 'm3', type: 'question', from_handle: 'orca_session_id:s-ada', to_handle: 'run:run_a',
+    id: 'm3', type: 'question', from_handle: `orca_session_id:${CHAT.ada}`, to_handle: 'run:run_a',
     subject: 'q', body: 'q', created_at: '2026-01-10 11:59:00',
   }];
   const { snapshot: snap } = buildSnapshot(rawFrom(all), NOW);
@@ -87,8 +87,8 @@ test('items and workers connect to pull requests once per pull request', () => {
 
 test('details carry last ask and answer; the snapshot carries neither', () => {
   const { snapshot: snap, details } = snapshot();
-  assert.equal(details.get('bot:b-dev').lastAsk, 'please do s-linus');
-  assert.equal(details.get('bot:b-dev').lastAnswer, 'done with s-linus');
+  assert.equal(details.get('bot:b-dev').lastAsk, 'please do linus');
+  assert.equal(details.get('bot:b-dev').lastAnswer, 'done with linus');
   const wire = JSON.stringify(snap);
   assert.ok(!wire.includes('please do'));
   assert.ok(!wire.includes('done with'));
@@ -98,15 +98,15 @@ test('details carry last ask and answer; the snapshot carries neither', () => {
 test('a live worker shows session text only as a marked guess', () => {
   const { details } = snapshot();
   const worker = details.get('worker:ctx_1');
-  assert.equal(worker.lastAsk, 'please do s-worker');
+  assert.equal(worker.lastAsk, 'please do worker');
   assert.match(worker.askLabel, /inferred/);
   assert.match(worker.answerLabel, /inferred/);
   const settled = details.get('worker:ctx_2');
   assert.equal(settled.lastAsk, null);
 
   const all = scenario(NOW);
-  const tree = all['worktree ps'].worktrees.find((w) => w.worktreeId === 'wt-login');
-  tree.agents.push({ ...tree.agents[0], orcaSessionId: 's-second', paneKey: 'p2' });
+  const tree = all['worktree ps'].worktrees.find((w) => w.worktreeId === TREE.login);
+  tree.agents.push({ ...tree.agents[0], orcaSessionId: '00000000-0000-4000-8000-000000000099', paneKey: 'p2' });
   const two = buildSnapshot(rawFrom(all), NOW).details.get('worker:ctx_1');
   assert.equal(two.lastAsk, null);
 });

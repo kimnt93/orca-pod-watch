@@ -1,6 +1,14 @@
 // Invented data in the shapes of `orca ... --json`. Nothing here is real CLI output.
 export const MARKUP = '<img src=x onerror="document.title=1"><script>alert(1)</script>';
 
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+export const CHAT = { ada: uuid(1), linus: uuid(2), worker: uuid(3) };
+const REPO = uuid(9);
+export const TREE = {
+  ada: `folder:${uuid(11)}`, linus: `folder:${uuid(12)}`,
+  login: `${REPO}::/work/demo/login`, spare: `${REPO}::/work/demo/spare`,
+};
+
 export function scenario(now = Date.now()) {
   const iso = (at) => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z');
   const bots = [
@@ -11,13 +19,14 @@ export function scenario(now = Date.now()) {
   const chat = (id, title, asked, said) => ({
     id, title, lastActivityAt: now - 60_000, lastAsked: asked, lastSaid: said, home: true, self: false, closed: false,
   });
-  const agent = (sid, state, extra = {}) => ({
-    orcaSessionId: sid, paneKey: `pane-${sid}`, state, agentType: 'claude', conversationName: `chat ${sid}`,
-    prompt: `please do ${sid}`, lastAssistantMessage: `done with ${sid}`, updatedAt: now - 30_000,
+  const agent = (who, state, extra = {}) => ({
+    orcaSessionId: CHAT[who], paneKey: `pane-${who}`, state, agentType: 'claude', conversationName: `chat ${who}`,
+    prompt: `please do ${who}`, lastAssistantMessage: `done with ${who}`, updatedAt: now - 30_000,
     stateStartedAt: now - 90_000, children: [], ...extra,
   });
-  const tree = (id, extra) => ({
-    worktreeId: id, repo: 'demo', displayName: id, branch: `refs/heads/${id}`, status: 'inactive',
+  const tree = (name, extra) => ({
+    worktreeId: TREE[name], workspaceKind: TREE[name].startsWith('folder:') ? 'folder-workspace' : 'git',
+    path: `/work/demo/${name}`, repo: 'demo', displayName: name, branch: `refs/heads/${name}`, status: 'inactive',
     lastActivityAt: now - 5_000, parentWorktreeId: null, linkedPR: null, agents: [], ...extra,
   });
   const pr = { number: 7, url: 'https://github.com/acme/demo/pull/7', state: 'open', checks: 'success', title: 'Add login' };
@@ -25,12 +34,12 @@ export function scenario(now = Date.now()) {
   return {
     'bot list': { bots, unreachable: [] },
     'bot chats': {
-      'Ada (Lead)': { chats: [chat('s-ada', 'Release planning', MARKUP, `answer ${MARKUP}`)] },
-      'Linus (Developer)': { chats: [chat('s-linus', 'Login feature', 'build login', 'working on it')] },
+      'Ada (Lead)': { chats: [chat(CHAT.ada, 'Release planning', MARKUP, `answer ${MARKUP}`)] },
+      'Linus (Developer)': { chats: [chat(CHAT.linus, 'Login feature', 'build login', 'working on it')] },
     },
     'bot work list': {
       'Linus (Developer)': {
-        items: [{ id: 'w1', title: 'Build login', agent: 'claude', state: 'working', dispatchId: 'ctx_1', workspace: 'wt-login', pr, startedAt: now - 600_000 }],
+        items: [{ id: 'w1', title: 'Build login', agent: 'claude', state: 'working', dispatchId: 'ctx_1', workspace: TREE.login, pr, startedAt: now - 600_000 }],
         workspaces: [],
       },
       'Ada (Lead)': { items: [], workspaces: [] },
@@ -50,16 +59,16 @@ export function scenario(now = Date.now()) {
     },
     'worktree ps': {
       worktrees: [
-        tree('home-ada', { bot: 'Ada (Lead)', botHome: true, agents: [agent('s-ada', 'working')] }),
-        tree('home-linus', { bot: 'Linus (Developer)', botHome: true, agents: [agent('s-linus', 'done')] }),
-        tree('wt-login', { bot: 'Linus (Developer)', linkedPR: pr, agents: [agent('s-worker', 'working')] }),
-        tree('wt-spare', { bot: 'Ada (Lead)' }),
+        tree('ada', { bot: 'Ada (Lead)', botHome: true, agents: [agent('ada', 'working')] }),
+        tree('linus', { bot: 'Linus (Developer)', botHome: true, agents: [agent('linus', 'done')] }),
+        tree('login', { bot: 'Linus (Developer)', linkedPR: pr, agents: [agent('worker', 'working')] }),
+        tree('spare', { bot: 'Ada (Lead)' }),
       ],
       truncated: false, totalCount: 4, hostScope: { hostIds: ['local'], omittedHostIds: [] },
     },
     'orchestration inbox': {
       messages: [
-        { id: 'm1', type: 'handoff', from_handle: 'orca_session_id:s-ada', to_handle: 'orca_session_id:s-linus', subject: 'Please build login', body: MARKUP, created_at: iso(now - 120_000), run_id: 'run_a' },
+        { id: 'm1', type: 'handoff', from_handle: `orca_session_id:${CHAT.ada}`, to_handle: `orca_session_id:${CHAT.linus}`, subject: 'Please build login', body: MARKUP, created_at: iso(now - 120_000), run_id: 'run_a' },
         { id: 'm2', type: 'worker_done', from_handle: 'structworker_1', to_handle: 'run:run_a', subject: 'Login built', body: 'ok', created_at: iso(now - 90_000), run_id: 'run_a' },
       ],
     },
@@ -67,11 +76,11 @@ export function scenario(now = Date.now()) {
       workers: [
         {
           dispatchId: 'ctx_1', taskId: 'task_1', runId: 'run_a', agentTerminalHandle: 'structworker_1', terminalState: 'active',
-          resource: { worktreeId: 'wt-login' },
+          resource: { worktreeId: TREE.login },
           projection: { outcome: 'in_progress', liveness: { verdict: 'live', observedAt: now }, stage: { activity: 'working' }, provider: { model: 'demo-model' } },
         },
         {
-          dispatchId: 'ctx_2', taskId: 'task_2', runId: 'run_b', resource: { worktreeId: 'wt-spare' },
+          dispatchId: 'ctx_2', taskId: 'task_2', runId: 'run_b', resource: { worktreeId: TREE.spare },
           projection: { outcome: 'succeeded', liveness: { verdict: 'exited', observedAt: now - 1_000 } },
         },
       ],

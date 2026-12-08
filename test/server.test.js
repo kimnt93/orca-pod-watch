@@ -39,6 +39,9 @@ async function start(t, env = {}) {
       ORCA_SESSION_ID: 'caller-session',
       ORCA_TERMINAL_HANDLE: 'caller-terminal',
       ORCA_USER_DATA_PATH: undefined,
+      // Never the real transcripts or avatars.
+      ORCA_MONITOR_CLAUDE_DIR: join(dir, 'claude'),
+      ORCA_MONITOR_BOTS_DIR: join(dir, 'bots'),
       FAKE_LOG: log,
       ...env,
     },
@@ -195,8 +198,11 @@ test('sends a restrictive policy and no outbound references', async (t) => {
   assert.match(policy, /default-src 'none'/);
   assert.match(policy, /script-src 'self'(;|$)/);
   assert.ok(!/unsafe-|https?:|\*/.test(policy));
-  for (const file of readdirSync(join(ROOT, 'public'))) {
-    const source = readFileSync(join(ROOT, 'public', file), 'utf8');
+  const files = [
+    ...readdirSync(join(ROOT, 'ui')).map((f) => `ui/${f}`), 'plugin/panel.html', 'plugin/board.html',
+  ];
+  for (const file of files) {
+    const source = readFileSync(join(ROOT, file), 'utf8');
     const urls = source.match(/https?:\/\/[^'"\s)]+/g) ?? [];
     assert.deepEqual(urls.filter((u) => u !== 'http://www.w3.org/2000/svg'), [], file);
   }
@@ -209,8 +215,8 @@ function stubDocument() {
       tag, attrs: {}, children: [], textContent: '', hidden: false, scrollTop: 0,
       setAttribute(name, value) { this.attrs[name] = value; },
       addEventListener() {},
-      append(...more) { this.children.push(...more); },
-      replaceChildren(...more) { this.children = more; },
+      append(...more) { this.children.push(...more.map((m) => (typeof m === 'string' ? { textContent: m } : m))); },
+      replaceChildren(...more) { this.children = more.filter(Boolean); },
     };
     for (const name of ['innerHTML', 'outerHTML']) {
       Object.defineProperty(node, name, { set() { throw new Error(`${name} used`); } });
@@ -232,22 +238,19 @@ test('HTML in chat text stays text', async (t) => {
   assert.equal(JSON.parse(mail.body).lastAnswer, MARKUP);
 
   const realDocument = globalThis.document;
-  const realFetch = globalThis.fetch;
   globalThis.document = stubDocument();
-  globalThis.fetch = async () => ({ ok: true, json: async () => JSON.parse(mail.body) });
-  t.after(() => {
-    globalThis.document = realDocument;
-    globalThis.fetch = realFetch;
-  });
-  const { createDetail } = await import('../public/detail.js');
+  t.after(() => { globalThis.document = realDocument; });
+  const { createDetail } = await import('../ui/detail.js');
   const root = globalThis.document.createElement('aside');
-  createDetail(root, { onSelect() {}, onClose() {} }).open('mail:m1', page.snapshot);
+  const transport = { detail: async () => JSON.parse(mail.body), open: null, openUrl: null };
+  createDetail(root, { transport, onSelect() {}, onClose() {}, face: () => null })
+    .open('mail:m1', page.snapshot);
   await sleep(20);
   const nodes = walk(root);
   assert.ok(nodes.some((n) => n.textContent === MARKUP), 'markup is shown verbatim');
   assert.ok(!nodes.some((n) => n.tag === 'img' || n.tag === 'script'));
-  for (const file of readdirSync(join(ROOT, 'public')).filter((f) => f.endsWith('.js'))) {
-    const source = readFileSync(join(ROOT, 'public', file), 'utf8');
+  for (const file of readdirSync(join(ROOT, 'ui')).filter((f) => f.endsWith('.js'))) {
+    const source = readFileSync(join(ROOT, 'ui', file), 'utf8');
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(source), file);
   }
 });
