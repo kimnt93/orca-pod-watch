@@ -170,7 +170,7 @@ test('only listed read commands can be built, with values that cannot be flags',
 test('session variables are removed and GNOME Orca is never chosen', () => {
   assert.deepEqual(
     cleanEnv({ HOME: '/h', ORCA_SESSION_ID: '1', ORCA_ENVIRONMENT: 'x', ORCA_USER_DATA_PATH: '/d' }),
-    { HOME: '/h', ORCA_USER_DATA_PATH: '/d' },
+    { NODE_COMPILE_CACHE: '/h/.cache/orca-monitor/compile-cache', HOME: '/h', ORCA_USER_DATA_PATH: '/d' },
   );
   assert.equal(findOrca({ ORCA_MONITOR_BIN: '/x/orca' }), '/x/orca');
   try {
@@ -178,4 +178,14 @@ test('session variables are removed and GNOME Orca is never chosen', () => {
   } catch (error) {
     assert.match(error.message, /not found/);
   }
+});
+
+test('a PR recorded open is counted even when its item is too old to draw', () => {
+  const pr = { ref: 'acme/widget#9', state: 'open', url: 'https://github.com/acme/widget/pull/9' };
+  const { snapshot } = buildSnapshot({
+    bots: { bots: [{ id: 'b1', name: 'Alpha' }] },
+    items: { Alpha: { rows: [{ uid: 'i1', status: 'done', updatedAt: 0, links: [{ kind: 'pr', ref: pr.ref, pr }] }] } },
+  });
+  assert.equal(snapshot.items.length, 0);
+  assert.equal(snapshot.prs.filter((p) => p.state === 'open').length, 1);
 });

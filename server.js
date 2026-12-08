@@ -1,4 +1,5 @@
 // The same dashboard in a browser, for use outside Orca. GET only: it cannot open anything.
+import './lib/lean.js';
 import { createApp } from './lib/http.js';
 import { createService } from './lib/service.js';
 

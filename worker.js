@@ -1,4 +1,5 @@
 // The plugin's worker. It starts when a panel asks, and does nothing between requests.
+import './lib/lean.js';
 import { createService } from './lib/service.js';
 
 let service = null;

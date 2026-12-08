@@ -146,14 +146,14 @@ export function createApp(transport) {
     const trees = new Map(data.worktrees.map((t) => [t.id, t]));
     const bots = new Map(data.bots.map((b) => [b.id, b.name]));
     const prs = new Map(data.prs.map((p) => [p.id, p]));
+    const rank = (x) => ({ working: 0, waiting: 1 })[x.state] ?? 2;
     const rows = data.sessions.filter((x) => !view.focus || x.botId === view.focus)
-      .sort((a, b) => (bots.get(a.botId) ?? '~').localeCompare(bots.get(b.botId) ?? '~')
-        || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .sort((a, b) => rank(a) - rank(b) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
       .map((x) => {
         const tree = trees.get(x.worktreeId);
         const pr = prs.get(tree?.prId);
         return h('tr', {},
-          cell('Session', harnessIcon(x.agent), ' ', open(x.id, x.title)),
+          cell('Session', h('span', { class: 'named' }, harnessIcon(x.agent), open(x.id, x.title))),
           cell('Bot', bots.get(x.botId) ?? 'no bot'),
           cell('State', chip(x.state)),
           cell('Worktree', tree ? `${tree.repo ?? ''} · ${tree.name}` : ''),

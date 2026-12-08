@@ -30,6 +30,7 @@ async function worker(t) {
   Object.assign(process.env, {
     ORCA_MONITOR_BIN: join(ROOT, 'test/fake-orca.js'),
     ORCA_MONITOR_TTL_SCALE: '0.01',
+    XDG_CACHE_HOME: join(dir, 'cache'),
     ORCA_MONITOR_CLAUDE_DIR: join(dir, 'claude'),
     ORCA_MONITOR_BOTS_DIR: join(dir, 'bots'),
     FAKE_LOG: log,
@@ -179,6 +180,26 @@ function png(size, colour) {
   ]);
 }
 
+function indexedPng() {
+  const chunk = (type, body) => {
+    const out = Buffer.alloc(12 + body.length);
+    out.writeUInt32BE(body.length);
+    out.write(type, 4);
+    body.copy(out, 8);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(4, 0);
+  header.writeUInt32BE(4, 4);
+  header.set([8, 3, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
+    chunk('PLTE', Buffer.from([255, 0, 0, 0, 255, 0])), chunk('tRNS', Buffer.from([255])),
+    chunk('IDAT', deflateSync(Buffer.from([0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0]))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 test('avatars are shrunk, keyed by bot id, and bad files fall back quietly', (t) => {
   const dir = scratch(t);
   const small = shrinkPng(png(256, [200, 10, 30, 255]), 64);
@@ -190,6 +211,8 @@ test('avatars are shrunk, keyed by bot id, and bad files fall back quietly', (t)
     writeFileSync(join(dir, folder, 'avatar.png'), bytes);
   }
   const found = createAvatars({ dir })();
+  const palette = shrinkPng(indexedPng(), 2);
+  assert.equal(palette.readUInt32BE(16), 2);
   assert.deepEqual(Object.keys(found), ['bot:b-1']);
   assert.match(found['bot:b-1'], /^data:image\/png;base64,/);
 });

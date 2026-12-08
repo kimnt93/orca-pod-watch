@@ -223,7 +223,7 @@ main:has(#detail:not([hidden])) {
 .key.item { background: var(--waiting); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 
 .view { flex: 1; overflow: auto; }
-#graph { display: block; width: 100%; min-width: 900px; height: auto; }
+#graph { display: block; width: 100%; min-width: 820px; max-width: 1400px; margin: 0 auto; height: auto; }
 #flow { display: none; padding: 8px; }
 body.narrow #graph { display: none; }
 body.narrow #flow { display: block; }
@@ -292,6 +292,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-size: 11px; }
 .plain { background: none; border: 0; padding: 0; text-align: left; color: var(--done); }
+.named { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .empty { padding: 8px 12px; color: var(--muted); }
 
 .timeline { max-height: 320px; overflow: auto; }

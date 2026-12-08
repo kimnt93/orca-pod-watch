@@ -3,19 +3,19 @@ import { harnessPath } from './icons.js';
 import { order, selectGraph } from './select.js';
 
 const COLUMNS = [
-  { key: 'bot', title: 'Bots', x: 150, w: 220, h: 40 },
-  { key: 'work', title: 'Workers and sessions', x: 450, w: 220, h: 36 },
-  { key: 'item', title: 'Items', x: 750, w: 220, h: 36 },
-  { key: 'pr', title: 'Pull requests', x: 1050, w: 190, h: 36 },
+  { key: 'bot', title: 'Bots', x: 80, w: 220, h: 40 },
+  { key: 'work', title: 'Workers and sessions', x: 340, w: 220, h: 36 },
+  { key: 'item', title: 'Items', x: 600, w: 220, h: 36 },
+  { key: 'pr', title: 'Pull requests', x: 860, w: 190, h: 36 },
 ];
-const WIDTH = 1250;
+const WIDTH = 1055;
 const GAP = 8;
 const TOP = 34;
 const MAX_ROWS = 40;
 
 function curve(a, b, kind) {
   if (kind === 'handoff') {
-    const bend = Math.min(140, 30 + Math.abs(a.y - b.y) * 0.35);
+    const bend = Math.min(75, 24 + Math.abs(a.y - b.y) * 0.2);
     // Opposite directions leave from different heights so both stay visible.
     const shift = a.y < b.y ? -6 : 6;
     return `M${a.x},${a.y + shift} C${a.x - bend},${a.y + shift} ${b.x - bend},${b.y + shift} ${b.x},${b.y + shift}`;
@@ -84,7 +84,7 @@ export function createGraph(svg, { onSelect, avatar }) {
     if (node.harness) {
       group.append(s('path', {
         class: `glyph h-${node.harness}`, d: harnessPath(node.harness),
-        transform: `translate(${column.w - 18},${-column.h / 2 + 4}) scale(.75)`,
+        transform: `translate(${column.w - 18},${column.h / 2 - 16}) scale(.75)`,
       }));
     }
     group.addEventListener('click', () => onSelect(node.id));
@@ -170,8 +170,8 @@ export function createGraph(svg, { onSelect, avatar }) {
       entry.group.classList.toggle('guess', Boolean(node.inferred));
       entry.group.classList.toggle('partner', Boolean(node.other));
       entry.group.setAttribute('aria-label', `${node.title}, ${node.sub}`);
-      entry.title.textContent = clip(node.title, column.key === 'bot' ? 27 : column.w > 200 ? 30 : 25);
-      entry.sub.textContent = clip(node.sub, column.w > 200 ? 36 : 30);
+      entry.title.textContent = clip(node.title, column.key === 'bot' ? 27 : column.w > 200 ? 31 : 25);
+      entry.sub.textContent = clip(node.sub, column.w > 200 ? 33 : 30);
       entry.tip.textContent = `${node.full ?? node.title}\n${node.sub}`;
       if (node.kind === 'bot') drawFace(entry, node);
     }

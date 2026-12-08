@@ -39,6 +39,7 @@ async function start(t, env = {}) {
       ORCA_SESSION_ID: 'caller-session',
       ORCA_TERMINAL_HANDLE: 'caller-terminal',
       ORCA_USER_DATA_PATH: undefined,
+      XDG_CACHE_HOME: join(dir, 'cache'),
       // Never the real transcripts or avatars.
       ORCA_MONITOR_CLAUDE_DIR: join(dir, 'claude'),
       ORCA_MONITOR_BOTS_DIR: join(dir, 'bots'),
