@@ -43,7 +43,7 @@ function renderRoster() {
         meta: h('small'),
       };
       const button = h('button', { type: 'button', class: 'bot', onClick: () => select(bot.id) },
-        parts.face, h('span', { class: 'who' }, parts.name, parts.meta), parts.state);
+        parts.face, h('span', { class: 'who' }, parts.name, parts.meta, parts.state));
       card = { item: h('li', {}, button), button, ...parts };
       roster.set(bot.id, card);
     }
@@ -55,8 +55,9 @@ function renderRoster() {
     card.name.textContent = bot.name;
     card.state.setAttribute('data-state', bot.state);
     card.state.textContent = `${bot.inferred ? '≈ ' : ''}${bot.paused ? 'paused' : bot.state}`;
-    card.meta.textContent = `${counts.workingSessions}/${counts.sessions} sessions · `
-      + `${counts.workers} workers · ${counts.openItems} items · ${counts.worktrees} trees`;
+    card.meta.textContent = `sessions ${counts.sessions} · workers ${counts.workers} · `
+      + `items ${counts.openItems}`;
+    card.meta.title = `${counts.workingSessions} sessions working · ${counts.worktrees} worktrees`;
     // Moving a node that is already in place would drop focus and restart its animation.
     if (list.children[index] !== card.item) list.insertBefore(card.item, list.children[index] ?? null);
   });
@@ -77,7 +78,7 @@ function renderStats() {
     ['idle', 'bots idle', count(data.bots, (b) => b.state === 'idle')],
     ['working', 'sessions working', count(data.sessions, (x) => x.state === 'working')],
     ['working', 'workers running', count(data.workers, (w) => w.state === 'working')],
-    ['open', 'open PRs', count(data.prs, (p) => p.state === 'open')],
+    ['open', 'PRs known open', count(data.prs, (p) => p.state === 'open')],
   ];
   for (const [state, name, value] of values) {
     let tile = tiles.get(name);

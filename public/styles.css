@@ -134,7 +134,7 @@ main {
 .roster ul { margin: 0; padding: 0 8px 8px; list-style: none; overflow: auto; }
 .bot {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   width: 100%;
   margin-bottom: 6px;
@@ -169,6 +169,7 @@ main {
 @keyframes breathe { 50% { box-shadow: 0 0 0 6px #ffb54726; } }
 .who { flex: 1; min-width: 0; }
 .who strong, .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who .chip { margin-top: 2px; }
 .who small { color: var(--muted); font-size: 10.5px; }
 .chip, .badge {
   display: inline-block;
@@ -231,7 +232,7 @@ main {
 .edge.owns .wire, .edge.workspace .wire { stroke: #3d6f7c; }
 .edge.tracks .wire { stroke: #3d6ea8; }
 .edge.pr .wire { stroke: #6c579c; }
-.edge.item .wire { stroke: #2c3a59; opacity: .55; }
+.edge.item .wire { stroke: #2c3a59; opacity: .22; }
 .edge.handoff .wire { stroke: var(--mail); opacity: .55; }
 .edge.active .wire { stroke: var(--working); opacity: .9; }
 .edge.inferred .wire { stroke-dasharray: 6 5; }

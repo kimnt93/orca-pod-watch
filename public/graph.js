@@ -67,20 +67,26 @@ export function selectGraph(data, scope, now = Date.now()) {
   columns.pr = [...new Set(edges.map((e) => e.to))].filter((id) => prs.has(id)).map((id) => {
     const pr = prs.get(id);
     return {
-      id, title: pr.ref, state: pr.state,
+      id, title: pr.ref.slice(pr.ref.indexOf('/') + 1), full: pr.ref, state: pr.state,
       sub: `${pr.state}${pr.checks && pr.checks !== 'none' ? ` · checks ${pr.checks}` : ''}`,
     };
   });
   return { columns, edges };
 }
 
-// Each column is ordered by where its sources sit, which keeps lines from crossing.
+// Chains through workers come first, then what hangs off a bot alone; within each group a node
+// follows the rows of its sources, which keeps lines from crossing.
 function order(columns, edges) {
   const row = new Map(columns.bot.map((node, i) => [node.id, i]));
+  const chain = new Set(columns.work.map((node) => node.id));
   for (const key of ['work', 'item', 'pr']) {
     const weight = (node) => {
-      const from = edges.filter((e) => e.to === node.id && row.has(e.from)).map((e) => row.get(e.from));
-      return from.length ? from.reduce((a, b) => a + b, 0) / from.length : Number.MAX_SAFE_INTEGER;
+      const incoming = edges.filter((e) => e.to === node.id && row.has(e.from));
+      const through = incoming.filter((e) => chain.has(e.from));
+      if (through.length) chain.add(node.id);
+      const from = (through.length ? through : incoming).map((e) => row.get(e.from));
+      const mean = from.length ? from.reduce((a, b) => a + b, 0) / from.length : 1000;
+      return through.length || key === 'work' ? mean : 10000 + mean;
     };
     const weights = new Map(columns[key].map((node) => [node.id, weight(node)]));
     columns[key].sort((a, b) => weights.get(a.id) - weights.get(b.id));
@@ -235,7 +241,7 @@ export function createGraph(svg, { onSelect, reduced }) {
       entry.group.setAttribute('aria-label', `${node.title}, ${node.sub}`);
       entry.title.textContent = clip(node.title, column.w > 200 ? 30 : 25);
       entry.sub.textContent = clip(node.sub, column.w > 200 ? 38 : 32);
-      entry.tip.textContent = `${node.title}\n${node.sub}`;
+      entry.tip.textContent = `${node.full ?? node.title}\n${node.sub}`;
     }
     nodes.forEach((entry, id) => {
       if (place.has(id)) return;
