@@ -14,7 +14,7 @@ function textBlock(title, value, expected) {
   return expected ? [h('h3', { text: title }), h('p', { class: 'note', text: 'Not reported by Orca.' })] : [];
 }
 
-export function usageFor(id, data) {
+function usageFor(id, data) {
   if (!data.usage?.scanned) return null;
   if (id.startsWith('bot:')) {
     return {
