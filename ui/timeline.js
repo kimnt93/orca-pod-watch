@@ -1,6 +1,5 @@
 import { s, h, clip } from './dom.js';
 
-const LABEL = 170;
 const ROW = 9;
 const MAX_STACK = 4;
 const SHAPE = {
@@ -20,14 +19,16 @@ const clock = (at, hours) => (hours > 24
   : new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
 
 export function createTimeline(root, { onSelect }) {
-  function render(data, hours) {
+  function render(data, hours, focus = null) {
     const now = Date.now();
     const from = now - hours * 3600e3;
-    const width = Math.max(root.clientWidth, 640);
+    const width = Math.max(root.clientWidth, 300);
+    const LABEL = width < 640 ? 92 : 170;
     const x = (at) => LABEL + ((at - from) / (now - from)) * (width - LABEL - 14);
     const names = new Map(data.bots.map((b) => [b.id, b.name]));
     const lanes = new Map();
     for (const event of data.events) {
+      if (focus && event.botId !== focus) continue;
       if ((event.end ?? (event.kind === 'worker' && event.status === 'working' ? now : event.at)) < from) continue;
       const key = names.has(event.botId) ? event.botId : 'other';
       if (!lanes.has(key)) lanes.set(key, []);
@@ -57,7 +58,7 @@ export function createTimeline(root, { onSelect }) {
         s('line', { x1: 0, x2: width, y1: y + height, y2: y + height, class: 'lane' }),
         s('text', {
           x: 8, y: y + height / 2 + 4, class: 'lanename',
-          text: clip(names.get(lane) ?? 'unattributed', 24),
+          text: clip(names.get(lane) ?? 'unattributed', LABEL < 120 ? 13 : 24),
         }),
       );
       for (const event of events) {
@@ -66,13 +67,16 @@ export function createTimeline(root, { onSelect }) {
       y += height;
     }
 
-    const grid = ticks(from, now, hours).flatMap((at) => [
+    // A narrow axis labels every other tick so the times do not run together.
+    const grid = ticks(from, now, hours).flatMap((at, i) => [
       s('line', { x1: x(at), x2: x(at), y1: 16, y2: y, class: 'grid' }),
-      s('text', { x: x(at), y: 11, class: 'tick', text: clock(at, hours) }),
-    ]);
+      width < 640 && i % 2 ? null : s('text', { x: x(at), y: 11, class: 'tick', text: clock(at, hours) }),
+    ]).filter(Boolean);
+    const scroll = root.scrollTop;
     root.replaceChildren(s('svg', { width, height: y + 6 },
       ...grid, ...marks,
       s('line', { x1: x(now), x2: x(now), y1: 14, y2: y, class: 'now' })));
+    root.scrollTop = scroll;
   }
 
   function mark(event, x, top, height, slot, from, now) {

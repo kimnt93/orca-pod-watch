@@ -10,20 +10,23 @@
 <body>
   <header>
     <div class="brand">
-      <span class="sonar" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="sonar" aria-hidden="true"></span>
       <h1>Orca Monitor</h1>
-      <span class="tag">read-only · this computer</span>
     </div>
     <div id="stats" class="stats"></div>
     <div class="controls">
       <span id="link" class="link" role="status">connecting</span>
-      <button id="motion" type="button" aria-pressed="false">Pause motion</button>
+      <button id="motion" type="button" aria-pressed="false" aria-label="Pause motion" title="Pause motion">❚❚</button>
       <details class="pop">
         <summary>Data</summary>
         <div class="popbody">
           <h3>Sources</h3>
           <ul id="sources"></ul>
-          <h3>What the CLI cannot tell</h3>
+          <h3>Token figures</h3>
+          <p>Claude Code transcripts under ~/.claude on this computer, last 24 hours, each reply counted once.
+            "New" is input + output + cache write; cache reads are shown apart. Other harnesses are not counted.
+            Usage in folders no listed worktree names is in the total only.</p>
+          <h3>What Orca cannot tell</h3>
           <ul class="gaps">
             <li>Bots have no state of their own; it is derived from session states.</li>
             <li>A worker has no task text or last ask, and no link to its chat session.</li>
@@ -45,24 +48,27 @@
       <ul id="roster"></ul>
     </aside>
 
+    <aside id="detail" class="panel detail" aria-label="Details" hidden></aside>
+
     <section class="panel stage">
       <div class="bar">
         <div class="tabs" role="tablist">
-          <button type="button" role="tab" data-tab="graph" aria-selected="true">Dependencies</button>
+          <button type="button" role="tab" data-tab="graph" aria-selected="true">Flow</button>
           <button type="button" role="tab" data-tab="sessions" aria-selected="false">Sessions</button>
           <button type="button" role="tab" data-tab="automations" aria-selected="false">Automations</button>
         </div>
+        <button type="button" id="showall" hidden>Show all bots</button>
         <div class="legend">
           <span><i class="line solid"></i>reported by Orca</span>
           <span><i class="line dashed"></i>inferred</span>
-          <span><i class="dot flow"></i>active now</span>
+          <span><i class="line live"></i>active now</span>
         </div>
         <div class="seg" id="scope">
           <button type="button" data-scope="live" aria-pressed="true">Live</button>
-          <button type="button" data-scope="day" aria-pressed="false">Last 24 h</button>
+          <button type="button" data-scope="day" aria-pressed="false">24 h</button>
         </div>
       </div>
-      <div class="view" id="view-graph"><svg id="graph" aria-label="Dependency graph"></svg></div>
+      <div class="view" id="view-graph"><svg id="graph" aria-label="Dependency graph"></svg><div id="flow"></div></div>
       <div class="view" id="view-sessions" hidden></div>
       <div class="view" id="view-automations" hidden></div>
     </section>
@@ -86,8 +92,6 @@
     </section>
   </main>
 
-  <aside id="detail" class="detail" aria-label="Details" hidden></aside>
-
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/web.js"></script>
 </body>
 </html>

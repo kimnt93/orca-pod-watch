@@ -1,11 +1,50 @@
-import { h } from './dom.js';
+import { h, compact, fresh } from './dom.js';
+import { harnessIcon } from './icons.js';
 
 const CHATS = new Set(['bot', 'session', 'worker']);
+const OPEN_LABEL = { chat: 'Open chat in Orca', workspace: 'Open workspace in Orca' };
+const OPEN_HINT = {
+  chat: 'Shows this bot chat in its tab.',
+  workspace: 'The same as clicking it in Orca’s sidebar; Orca may wake a sleeping agent there.',
+};
 
 // Kinds that have a chat say so when Orca reports no text, so a gap is not mistaken for silence.
 function textBlock(title, value, expected) {
   if (value) return [h('h3', { text: title }), h('div', { class: 'quote', text: value })];
   return expected ? [h('h3', { text: title }), h('p', { class: 'note', text: 'Not reported by Orca.' })] : [];
+}
+
+export function usageFor(id, data) {
+  if (!data.usage?.scanned) return null;
+  if (id.startsWith('bot:')) {
+    return {
+      use: data.usage.bots[id],
+      covers: 'Claude Code in this bot’s home and the worktrees listed under it',
+    };
+  }
+  const node = [...data.workers, ...data.sessions].find((n) => n.id === id);
+  if (!node?.worktreeId) return null;
+  return {
+    use: data.usage.worktrees[node.worktreeId],
+    covers: 'every Claude Code session in this worktree, not only this one',
+  };
+}
+
+function usageBlock(id, data) {
+  const found = usageFor(id, data);
+  if (!found) return [];
+  const { use, covers } = found;
+  return [
+    h('h3', { text: 'Tokens, last 24 h' }),
+    use ? h('dl', { class: 'usage' }, ...[
+      ['New (input + output + cache write)', fresh(use)],
+      ['Input', use.input], ['Output', use.output],
+      ['Cache write', use.cacheWrite], ['Cache read', use.cacheRead], ['Replies', use.messages],
+    ].flatMap(([name, value]) => [
+      h('dt', { text: name }), h('dd', { text: compact(value), title: value.toLocaleString() }),
+    ])) : h('p', { class: 'note', text: 'No Claude Code usage recorded.' }),
+    h('p', { class: 'note', text: `Counts ${covers}. Other harnesses are not counted.` }),
+  ];
 }
 
 function connections(id, data, names, onSelect) {
@@ -21,8 +60,7 @@ function connections(id, data, names, onSelect) {
           text: `${e.from === id ? '→' : '←'} ${names.get(other) ?? other}`,
         }),
         h('span', {
-          class: e.inferred ? 'badge guess' : 'badge',
-          title: e.why,
+          class: e.inferred ? 'badge guess' : 'badge', title: e.why,
           text: e.inferred ? '≈ inferred' : e.kind,
         }),
         e.inferred ? h('small', { text: e.why }) : null);
@@ -30,11 +68,13 @@ function connections(id, data, names, onSelect) {
   ];
 }
 
-export function createDetail(root, { onSelect, onClose }) {
+export function createDetail(root, { transport, onSelect, onClose, face }) {
   let openId = null;
   let last = '';
+  let answer = '';
 
   function close() {
+    if (!openId) return;
     openId = null;
     last = '';
     root.hidden = true;
@@ -42,16 +82,39 @@ export function createDetail(root, { onSelect, onClose }) {
     onClose();
   }
 
+  async function show(id, status) {
+    status.textContent = 'Asking Orca…';
+    try {
+      const result = await transport.open(id);
+      answer = !result.ok ? result.reason
+        : result.noWindow ? 'Orca activated it, but reports no window on this computer to show it.'
+          : result.focused ? 'Orca reports the chat is focused.' : 'Orca accepted the request.';
+    } catch (error) {
+      answer = `Orca could not open it (${error.code ?? 'error'}).`;
+    }
+    status.textContent = answer;
+  }
+
+  function link(pr) {
+    if (!pr.url) return h('span', { text: pr.ref });
+    if (!transport.openUrl) {
+      return h('a', { href: pr.url, target: '_blank', rel: 'noopener noreferrer', text: pr.ref });
+    }
+    return h('button', {
+      type: 'button', title: pr.url, text: `${pr.ref} ↗`, onClick: () => transport.openUrl(pr.url),
+    });
+  }
+
   async function load(id, data) {
     let detail = null;
     try {
-      const response = await fetch(`/api/detail?id=${encodeURIComponent(id)}`);
-      if (response.ok) detail = await response.json();
+      detail = await transport.detail(id);
     } catch {
       detail = null;
     }
     if (openId !== id) return;
-    const signature = JSON.stringify([id, detail]);
+    const usage = usageFor(id, data);
+    const signature = JSON.stringify([id, detail, usage]);
     if (signature === last) return;
     last = signature;
     const scroll = root.scrollTop;
@@ -65,24 +128,36 @@ export function createDetail(root, { onSelect, onClose }) {
       ...[...data.workers, ...data.items, ...data.sessions].map((n) => [n.id, n.title]),
       ...data.prs.map((p) => [p.id, p.ref]),
     ]);
+    const harness = [...data.bots, ...data.workers].find((n) => n.id === id)?.harness
+      ?? data.sessions.find((n) => n.id === id)?.agent;
+    const status = h('p', { class: 'note', role: 'status', text: answer });
     root.replaceChildren(
       shut,
       h('p', { class: 'kind', text: detail.kind }),
-      h('h2', { text: detail.title }),
+      h('div', { class: 'heading' },
+        id.startsWith('bot:') ? face(id, detail.title) : null,
+        h('h2', { text: detail.title })),
       h('p', {},
         h('span', { class: 'chip', 'data-state': detail.status, text: detail.status }),
-        detail.inferred ? h('span', { class: 'badge guess', text: '≈ inferred' }) : null),
+        detail.inferred ? h('span', { class: 'badge guess', text: '≈ inferred' }) : null,
+        harness ? h('span', { class: 'badge' }, harnessIcon(harness), ` ${harness}`) : null),
+      detail.open && transport.open ? h('p', {}, h('button', {
+        type: 'button', class: 'primary', title: OPEN_HINT[detail.open],
+        text: `${OPEN_LABEL[detail.open]} ↗`, onClick: () => show(id, status),
+      })) : null,
+      status,
+      detail.open && transport.open
+        ? h('p', { class: 'note', text: OPEN_HINT[detail.open] }) : null,
       h('dl', {}, ...detail.fields.flatMap(([name, value]) => [
         h('dt', { text: name }), h('dd', { text: value }),
       ])),
+      ...usageBlock(id, data),
       ...textBlock(detail.askLabel ?? 'Last ask', detail.lastAsk, CHATS.has(detail.kind)),
       ...textBlock(detail.answerLabel ?? 'Last answer', detail.lastAnswer, CHATS.has(detail.kind)),
       ...(detail.prs.length ? [
         h('h3', { text: 'Pull requests' }),
         h('ul', { class: 'rel' }, ...detail.prs.map((pr) => h('li', {},
-          pr.url
-            ? h('a', { href: pr.url, target: '_blank', rel: 'noopener noreferrer', text: pr.ref })
-            : h('span', { text: pr.ref }),
+          link(pr),
           h('span', { class: 'chip', 'data-state': pr.state, text: pr.state }),
           pr.title ? h('small', { text: pr.title }) : null))),
       ] : []),
@@ -104,6 +179,7 @@ export function createDetail(root, { onSelect, onClose }) {
 
   return {
     open(id, data) {
+      if (id !== openId) answer = '';
       openId = id;
       root.hidden = false;
       load(id, data);

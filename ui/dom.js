@@ -1,4 +1,4 @@
-// Every value from the server reaches the page through textContent or setAttribute.
+// Every value from outside reaches the page through textContent or setAttribute.
 const SVG = 'http://www.w3.org/2000/svg';
 
 function fill(node, attrs, children) {
@@ -20,6 +20,23 @@ export const s = (tag, attrs = {}, ...children) => fill(
 export const clip = (value, length) => (
   value.length > length ? `${value.slice(0, length - 1)}…` : value
 );
+
+export const initials = (name) => name.replace(/\(.*?\)/g, '').split(/[\s-]+/).filter(Boolean)
+  .slice(0, 2).map((word) => word[0].toUpperCase()).join('');
+
+export function compact(value) {
+  for (const [size, unit] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']]) {
+    if (value >= size) return `${(value / size).toFixed(value >= size * 100 ? 0 : 1)}${unit}`;
+  }
+  return String(value);
+}
+
+// "New" tokens are the ones not served from the prompt cache.
+export const fresh = (use) => use.input + use.output + use.cacheWrite;
+
+export const usageTitle = (use) => `input ${use.input.toLocaleString()} · output ${use.output.toLocaleString()}`
+  + ` · cache write ${use.cacheWrite.toLocaleString()} · cache read ${use.cacheRead.toLocaleString()}`
+  + ` · ${use.messages.toLocaleString()} replies`;
 
 export function ago(at, now = Date.now()) {
   if (!at) return '';

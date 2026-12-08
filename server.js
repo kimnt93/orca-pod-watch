@@ -1,15 +1,11 @@
-import { createCollector } from './lib/collector.js';
+// The same dashboard in a browser, for use outside Orca. GET only: it cannot open anything.
 import { createApp } from './lib/http.js';
-import { createOrcaClient, findOrca } from './lib/orca.js';
+import { createService } from './lib/service.js';
 
 const port = Number(process.env.ORCA_MONITOR_PORT ?? 4777);
-const client = createOrcaClient({
-  bin: findOrca(),
-  timeoutMs: Number(process.env.ORCA_MONITOR_TIMEOUT_MS ?? 20_000),
-});
 const ttlScale = Number(process.env.ORCA_MONITOR_TTL_SCALE ?? 1);
-const collector = createCollector({ client, ttlScale, tickMs: Math.max(20, 1_000 * ttlScale) });
-const server = createApp({ collector });
+const service = createService();
+const server = createApp({ service, tickMs: Math.max(20, 1_000 * ttlScale) });
 
 server.on('error', (error) => {
   console.error(`orca-monitor: cannot listen on 127.0.0.1:${port} (${error.code})`);
@@ -21,8 +17,7 @@ server.listen(port, '127.0.0.1', () => {
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
-    collector.stop();
-    client.close();
+    service.close();
     server.closeAllConnections();
     server.close(() => process.exit(0));
   });

@@ -1,98 +1,17 @@
-import { s, clip, ago } from './dom.js';
+import { s, clip, initials } from './dom.js';
+import { harnessPath } from './icons.js';
+import { order, selectGraph } from './select.js';
 
-const HOUR = 3600 * 1000;
 const COLUMNS = [
-  { key: 'bot', title: 'Bots', x: 150, w: 220, h: 38 },
-  { key: 'work', title: 'Workers and sessions', x: 450, w: 220, h: 34 },
-  { key: 'item', title: 'Items', x: 750, w: 220, h: 34 },
-  { key: 'pr', title: 'Pull requests', x: 1050, w: 190, h: 34 },
+  { key: 'bot', title: 'Bots', x: 150, w: 220, h: 40 },
+  { key: 'work', title: 'Workers and sessions', x: 450, w: 220, h: 36 },
+  { key: 'item', title: 'Items', x: 750, w: 220, h: 36 },
+  { key: 'pr', title: 'Pull requests', x: 1050, w: 190, h: 36 },
 ];
 const WIDTH = 1250;
 const GAP = 8;
 const TOP = 34;
 const MAX_ROWS = 40;
-const LIVE = new Set(['working', 'waiting', 'idle']);
-const RANK = { working: 0, waiting: 1, idle: 2, unknown: 3 };
-
-export function selectGraph(data, scope, now = Date.now()) {
-  const window = scope === 'live' ? HOUR : 24 * HOUR;
-  const bots = [...data.bots].sort(
-    (a, b) => RANK[a.state] - RANK[b.state] || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0),
-  );
-  const workers = data.workers.filter((w) => LIVE.has(w.state) || now - w.at < window);
-  const busyTrees = new Set(workers.map((w) => w.worktreeId));
-  const sessions = data.sessions.filter((x) => !x.own && x.botId
-    && (x.state === 'working' || x.state === 'waiting') && !busyTrees.has(x.worktreeId));
-  const linked = new Set(workers.map((w) => w.itemId).filter(Boolean));
-  const items = data.items.filter((i) => linked.has(i.id)
-    || (i.open && i.status !== 'planned')
-    || (scope === 'day' && now - i.updatedAt < window));
-
-  const columns = {
-    bot: bots.map((b) => ({
-      id: b.id, title: b.name, state: b.state, inferred: b.inferred,
-      sub: `${b.state}${b.inferred ? ' ≈' : ''} · ${ago(b.lastActivityAt, now) || 'no chat'}`,
-    })),
-    work: [
-      ...workers.map((w) => ({
-        id: w.id, title: w.title, state: w.state,
-        sub: `${w.state} · ${w.agent ?? 'worker'}`,
-      })),
-      ...sessions.map((x) => ({
-        id: x.id, title: x.title, state: x.state, sub: `${x.state} · ${x.agent ?? ''} session`,
-      })),
-    ],
-    item: items.map((i) => ({
-      id: i.id, title: i.title, state: i.status,
-      sub: `${i.number ? `#${i.number} · ` : ''}${i.status.replace('_', ' ')}`,
-    })),
-    pr: [],
-  };
-
-  const present = new Set([...columns.bot, ...columns.work, ...columns.item].map((n) => n.id));
-  const prs = new Map(data.prs.map((p) => [p.id, p]));
-  const handoffWindow = scope === 'live' ? 24 * HOUR : 7 * 24 * HOUR;
-  const tracked = new Set(data.edges.filter((e) => e.kind === 'tracks' && present.has(e.from))
-    .map((e) => e.to));
-  const itemPr = new Set(data.edges.filter((e) => e.kind === 'pr' && present.has(e.from)
-    && e.from.startsWith('item:')).map((e) => e.to));
-  const edges = data.edges.filter((e) => {
-    if (!present.has(e.from) || !(present.has(e.to) || prs.has(e.to))) return false;
-    if (e.kind === 'item') return !tracked.has(e.to);
-    if (e.kind === 'handoff') return now - (e.lastAt ?? 0) < handoffWindow;
-    // A worker's PR already shown through its item needs no second line.
-    if (e.kind === 'pr' && e.from.startsWith('worker:')) return !itemPr.has(e.to);
-    return true;
-  });
-  columns.pr = [...new Set(edges.map((e) => e.to))].filter((id) => prs.has(id)).map((id) => {
-    const pr = prs.get(id);
-    return {
-      id, title: pr.ref.slice(pr.ref.indexOf('/') + 1), full: pr.ref, state: pr.state,
-      sub: `${pr.state}${pr.checks && pr.checks !== 'none' ? ` · checks ${pr.checks}` : ''}`,
-    };
-  });
-  return { columns, edges };
-}
-
-// Chains through workers come first, then what hangs off a bot alone; within each group a node
-// follows the rows of its sources, which keeps lines from crossing.
-function order(columns, edges) {
-  const row = new Map(columns.bot.map((node, i) => [node.id, i]));
-  const chain = new Set(columns.work.map((node) => node.id));
-  for (const key of ['work', 'item', 'pr']) {
-    const weight = (node) => {
-      const incoming = edges.filter((e) => e.to === node.id && row.has(e.from));
-      const through = incoming.filter((e) => chain.has(e.from));
-      if (through.length) chain.add(node.id);
-      const from = (through.length ? through : incoming).map((e) => row.get(e.from));
-      const mean = from.length ? from.reduce((a, b) => a + b, 0) / from.length : 1000;
-      return through.length || key === 'work' ? mean : 10000 + mean;
-    };
-    const weights = new Map(columns[key].map((node) => [node.id, weight(node)]));
-    columns[key].sort((a, b) => weights.get(a.id) - weights.get(b.id));
-    columns[key].forEach((node, i) => row.set(node.id, i));
-  }
-}
 
 function curve(a, b, kind) {
   if (kind === 'handoff') {
@@ -106,18 +25,18 @@ function curve(a, b, kind) {
   return `M${x1},${a.y} C${mid},${a.y} ${mid},${b.y} ${b.x},${b.y}`;
 }
 
-export function createGraph(svg, { onSelect, reduced }) {
+export function createGraph(svg, { onSelect, avatar }) {
   const nodes = new Map();
   const lines = new Map();
   const heads = s('g');
   const edgeLayer = s('g');
   const nodeLayer = s('g');
-  const marker = s('marker', {
-    id: 'arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 6, markerHeight: 6,
-    orient: 'auto-start-reverse',
-  }, s('path', { d: 'M0,0 L8,4 L0,8 z', class: 'arrowhead' }));
-  svg.append(s('defs', {}, marker), heads, edgeLayer, nodeLayer);
-  let current = { edges: [] };
+  svg.append(s('defs', {},
+    s('marker', {
+      id: 'arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto',
+    }, s('path', { d: 'M0,0 L8,4 L0,8 z', class: 'arrowhead' })),
+    s('clipPath', { id: 'face' }, s('circle', { cx: 20, cy: 0, r: 14 }))), heads, edgeLayer, nodeLayer);
+  let current = [];
   let selected = null;
   let hovered = null;
 
@@ -128,7 +47,7 @@ export function createGraph(svg, { onSelect, reduced }) {
       const queue = [...lit].slice(0, 1);
       while (queue.length) {
         const id = queue.shift();
-        for (const e of current.edges) {
+        for (const e of current) {
           const [from, to] = forward ? [e.from, e.to] : [e.to, e.from];
           if (from !== id || lit.has(to)) continue;
           lit.add(to);
@@ -136,7 +55,8 @@ export function createGraph(svg, { onSelect, reduced }) {
         }
       }
     }
-    svg.classList.toggle('focused', lit.size > 0);
+    // A focused bot's view is already filtered, so only the pointer dims there.
+    svg.classList.toggle('focused', lit.size > 0 && (hovered !== null || !selected?.startsWith('bot:')));
     nodes.forEach((entry, id) => {
       entry.group.classList.toggle('lit', lit.has(id));
       entry.group.classList.toggle('selected', id === selected);
@@ -147,15 +67,26 @@ export function createGraph(svg, { onSelect, reduced }) {
   }
 
   function createNode(node, column) {
-    const title = s('text', { x: 18, y: -3, class: 'title' });
-    const sub = s('text', { x: 18, y: 11, class: 'sub' });
+    const isBot = node.kind === 'bot';
+    const left = isBot ? 40 : 18;
+    const title = s('text', { x: left, y: -3, class: 'title' });
+    const sub = s('text', { x: left, y: 11, class: 'sub' });
     const tip = s('title');
-    const group = s('g', { class: 'node enter', tabindex: 0, role: 'button' },
-      tip,
-      s('rect', { class: 'box', width: column.w, height: column.h, y: -column.h / 2, rx: 9 }),
-      s('circle', { class: 'halo', cx: 9, cy: 0, r: 4 }),
-      s('circle', { class: 'pip', cx: 9, cy: 0, r: 3.5 }),
-      title, sub);
+    const box = s('rect', { class: 'box', width: column.w, height: column.h, y: -column.h / 2, rx: 9 });
+    const group = s('g', { class: 'node enter', tabindex: 0, role: 'button' }, tip, box, title, sub);
+    const entry = { group, title, sub, tip, image: null, mark: null };
+    if (isBot) {
+      entry.mark = s('text', { x: 20, y: 4, class: 'initials' });
+      group.append(s('circle', { class: 'ring', cx: 20, cy: 0, r: 15 }), entry.mark);
+    } else {
+      group.append(s('circle', { class: 'pip', cx: 9, cy: 0, r: 3.5 }));
+    }
+    if (node.harness) {
+      group.append(s('path', {
+        class: `glyph h-${node.harness}`, d: harnessPath(node.harness),
+        transform: `translate(${column.w - 18},${-column.h / 2 + 4}) scale(.75)`,
+      }));
+    }
     group.addEventListener('click', () => onSelect(node.id));
     group.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -167,16 +98,28 @@ export function createGraph(svg, { onSelect, reduced }) {
       group.addEventListener(off, () => { hovered = null; highlight(); });
     }
     nodeLayer.append(group);
-    return { group, title, sub, tip };
+    return entry;
+  }
+
+  function drawFace(entry, node) {
+    const url = avatar(node.id);
+    entry.mark.textContent = url ? '' : initials(node.title);
+    if (url && !entry.image) {
+      entry.image = s('image', {
+        x: 6, y: -14, width: 28, height: 28, href: url, 'clip-path': 'url(#face)',
+      });
+      entry.group.append(entry.image);
+    }
   }
 
   function drawEdge(edge, d) {
     let entry = lines.get(edge.id);
     if (!entry) {
       const path = s('path', { class: 'wire' });
+      const flow = s('path', { class: 'flow' });
       const tip = s('title');
-      const group = s('g', {}, tip, path);
-      entry = { group, path, tip, dots: [], d: '', edge };
+      const group = s('g', {}, tip, path, flow);
+      entry = { group, path, flow, tip, edge };
       edgeLayer.append(group);
       lines.set(edge.id, entry);
     }
@@ -186,25 +129,12 @@ export function createGraph(svg, { onSelect, reduced }) {
     entry.tip.textContent = `${edge.inferred ? 'Inferred: ' : 'Reported: '}${edge.why}`
       + `${edge.kind === 'handoff' ? ` (${edge.count} message(s))` : ''}`;
     if (edge.kind === 'handoff') entry.path.setAttribute('marker-end', 'url(#arrow)');
-    const moved = entry.d !== d;
-    entry.d = d;
     entry.path.setAttribute('d', d);
-    const flowing = edge.active && !reduced.matches;
-    if (flowing && (moved || entry.dots.length === 0)) {
-      entry.dots.splice(0).forEach((dot) => dot.remove());
-      for (const delay of [0, 0.9]) {
-        const dot = s('circle', { r: 2.8, class: 'particle' },
-          s('animateMotion', { dur: '1.8s', begin: `${delay}s`, repeatCount: 'indefinite', path: d }));
-        entry.dots.push(dot);
-        entry.group.append(dot);
-      }
-    } else if (!flowing) {
-      entry.dots.splice(0).forEach((dot) => dot.remove());
-    }
+    entry.flow.setAttribute('d', edge.active ? d : '');
   }
 
-  function render(data, scope) {
-    const { columns, edges } = selectGraph(data, scope);
+  function render(data, scope, focus) {
+    const { columns, edges } = selectGraph(data, scope, focus);
     order(columns, edges);
     const place = new Map();
     const labels = [];
@@ -238,10 +168,12 @@ export function createGraph(svg, { onSelect, reduced }) {
       entry.group.style.transform = `translate(${x}px, ${y}px)`;
       entry.group.setAttribute('data-state', node.state);
       entry.group.classList.toggle('guess', Boolean(node.inferred));
+      entry.group.classList.toggle('partner', Boolean(node.other));
       entry.group.setAttribute('aria-label', `${node.title}, ${node.sub}`);
-      entry.title.textContent = clip(node.title, column.w > 200 ? 30 : 25);
-      entry.sub.textContent = clip(node.sub, column.w > 200 ? 38 : 32);
+      entry.title.textContent = clip(node.title, column.key === 'bot' ? 27 : column.w > 200 ? 30 : 25);
+      entry.sub.textContent = clip(node.sub, column.w > 200 ? 36 : 30);
       entry.tip.textContent = `${node.full ?? node.title}\n${node.sub}`;
+      if (node.kind === 'bot') drawFace(entry, node);
     }
     nodes.forEach((entry, id) => {
       if (place.has(id)) return;
@@ -257,7 +189,7 @@ export function createGraph(svg, { onSelect, reduced }) {
       entry.group.remove();
       lines.delete(id);
     });
-    current = { edges: drawn };
+    current = drawn;
     highlight();
   }
 
